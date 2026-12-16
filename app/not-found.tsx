@@ -1,1 +1,26 @@
-export default function NotFound(){return <main style={{minHeight:'100vh',display:'grid',placeItems:'center',padding:24,textAlign:'center',fontFamily:'system-ui',background:'#f5f7f3',color:'#172b3a'}}><div><div style={{fontSize:12,letterSpacing:2,color:'#117c72'}}>DP-800 SPRINT</div><h1 style={{fontSize:36,margin:'12px 0'}}>This page wandered off.</h1><p style={{color:'#647681'}}>Return to your study space and keep your next session simple.</p><a href="/" style={{display:'inline-block',marginTop:16,padding:'12px 18px',borderRadius:8,background:'#117c72',color:'white',textDecoration:'none'}}>Back to today</a></div></main>}
+export default function NotFound() {
+  return (
+    <main
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        padding: 24,
+        textAlign: 'center',
+        background: 'var(--background)',
+        color: 'var(--text)',
+      }}
+    >
+      <div style={{ maxWidth: 460 }}>
+        <div className="eyebrow">MERIDIAN DATA ACADEMY</div>
+        <h1 className="title" style={{ marginTop: 8 }}>
+          Page not found
+        </h1>
+        <p className="subtitle">Return to the certification overview to select DP-700 or DP-800 and continue your study plan.</p>
+        <a href="/" className="btn btn-primary" style={{ marginTop: 18 }}>
+          Return to Certification Hub
+        </a>
+      </div>
+    </main>
+  );
+}

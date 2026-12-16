@@ -1,379 +1,2100 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { expandedQuestions } from './expanded-questions';
 import { skillGuides } from './skill-guides';
 import LabsPage from './labs';
+import CertificationHub, { type HubCertSummary } from './components/CertificationHub';
+import { DomainReadinessChart, ScoreTrajectoryChart } from './components/AcademyCharts';
+import type {
+  CertId,
+  CertificationMeta,
+  Domain,
+  Lesson,
+  NavPage,
+  Question,
+  ResourcePath,
+  SavedProgress,
+  ScoreEntry,
+  StudyDay,
+  VideoResource,
+} from './types';
+import {
+  dp700Domains,
+  dp700LearningSteps,
+  dp700LessonCatalog,
+  dp700Meta,
+  dp700Modules,
+  dp700ResourcePaths,
+  dp700StudyPlan,
+  dp700Videos,
+  type FabricModuleRef,
+} from './data/dp700-curriculum';
+import { dp700Questions } from './data/dp700-questions';
+import {
+  dp800Domains,
+  dp800LearningSteps,
+  dp800LessonCatalog,
+  dp800Meta,
+  dp800Questions,
+  dp800ResourcePaths,
+  dp800StudyPlan,
+  dp800Videos,
+} from './data/dp800-curriculum';
 
-type Group = { name: string; skills: string[] };
-type Domain = { id: string; title: string; weight: string; groups: Group[] };
-const guide = 'https://learn.microsoft.com/credentials/certifications/resources/study-guides/dp-800';
-const domains: Domain[] = [
- {id:'D1',title:'Design and develop database solutions',weight:'35–40%',groups:[
-  {name:'Design and implement database objects',skills:['Tables, data types, size, columns and indexes','Columnstore indexes','In-memory, temporal, external, ledger and graph tables','JSON columns and indexes','PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK and DEFAULT constraints','SEQUENCES','Table and index partitioning']},
-  {name:'Implement programmability objects',skills:['Views','Scalar functions','Table-valued functions','Stored procedures','Triggers']},
-  {name:'Write advanced T-SQL code',skills:['Common table expressions (CTEs)','Window functions','JSON_OBJECT, JSON_ARRAY, JSON_ARRAYAGG, JSON_CONTAINS, OPENJSON and JSON_VALUE','Regular expressions: REGEXP_LIKE, REGEXP_REPLACE, REGEXP_SUBSTR, REGEXP_INSTR, REGEXP_COUNT, REGEXP_MATCHES and REGEXP_SPLIT_TO_TABLE','Fuzzy matching: EDIT_DISTANCE, EDIT_DISTANCE_SIMILARITY and JARO_WINKLER_DISTANCE','Graph MATCH queries','Correlated queries','Error handling']},
-  {name:'Design and implement SQL solutions by using AI-assisted tools',skills:['Interpret security impact of AI-assisted tools','Enable GitHub Copilot and Microsoft Copilot in Fabric','Configure model and MCP tool options in chat','Create and configure GitHub Copilot instruction files','Connect to MCP server endpoints, including SQL Server and Fabric lakehouse']}
- ]},
- {id:'D2',title:'Secure, optimize, and deploy database solutions',weight:'35–40%',groups:[
-  {name:'Implement data security and compliance',skills:['Always Encrypted and column-level encryption','Dynamic Data Masking','Row-Level Security (RLS)','Object-level permissions','Passwordless database access','Auditing','Secure model endpoints with Managed Identity','Secure GraphQL, REST and MCP endpoints']},
-  {name:'Optimize database performance',skills:['Recommend database configurations','Isolation levels and concurrency controls','Execution plans, DMVs, Query Store and Query Performance Insight','Resolve blocking and deadlocks']},
-  {name:'Implement CI/CD by using SQL Database Projects',skills:['Testing strategy: unit and integration tests','Reference and static data in source control','Build and validate models, including SDK-style projects','Source control for SQL Database Projects','Branching, pull requests and conflict resolution','Secrets management','Detect schema drift','Update a project and deploy changes','Pipeline controls: policies, approvals, authentication and code owners']},
-  {name:'Integrate SQL solutions with Azure services',skills:['Data API builder (DAB) configuration','REST and GraphQL entities: caching, pagination, search and filtering','Configure REST or GraphQL endpoints','Expose database objects, procedures, views and GraphQL relationships','Configure and deploy DAB','Azure Monitor, Application Insights and Log Analytics','Change handling with CES, CDC, Change Tracking, SQL trigger binding or Logic Apps']}
- ]},
- {id:'D3',title:'Implement AI capabilities in database solutions',weight:'25–30%',groups:[
-  {name:'Design and implement models and embeddings',skills:['Evaluate external models: modality, language, size and structured output','Create and manage external models','Embedding maintenance: triggers, Change Tracking, Functions, Logic Apps, CDC, CES and Foundry','Choose columns for embeddings','Design chunks for embeddings','Generate embeddings']},
-  {name:'Design and implement intelligent search',skills:['Choose full-text, vector and hybrid search','Implement full-text search','Vector data type, index and dimensions','VECTOR_NORMALIZE, VECTOR_DISTANCE, VECTORPROPERTY and VECTOR_SEARCH','Choose ANN or ENN search','Evaluate vector index types and metrics','Implement vector search','Implement hybrid search','Reciprocal rank fusion (RRF)','Evaluate vector and hybrid search performance']},
-  {name:'Design and implement retrieval-augmented generation (RAG)',skills:['Identify RAG use cases','Create prompts with sp_invoke_external_rest_endpoint','Convert structured data to JSON for language models','Send results to a language model','Extract model responses']}
- ]}
+type CertConfig = {
+  meta: CertificationMeta;
+  domains: Domain[];
+  studyPlan: StudyDay[];
+  questions: Question[];
+  lessonCatalog: Lesson[];
+  resourcePaths: ResourcePath[];
+  videos: VideoResource[];
+  learningSteps: string[][];
+  modules?: FabricModuleRef[];
+};
+
+const CERTS: Record<CertId, CertConfig> = {
+  dp700: {
+    meta: dp700Meta,
+    domains: dp700Domains,
+    studyPlan: dp700StudyPlan,
+    questions: dp700Questions,
+    lessonCatalog: dp700LessonCatalog,
+    resourcePaths: dp700ResourcePaths,
+    videos: dp700Videos,
+    learningSteps: dp700LearningSteps,
+    modules: dp700Modules,
+  },
+  dp800: {
+    meta: dp800Meta,
+    domains: dp800Domains,
+    studyPlan: dp800StudyPlan,
+    questions: dp800Questions,
+    lessonCatalog: dp800LessonCatalog,
+    resourcePaths: dp800ResourcePaths,
+    videos: dp800Videos,
+    learningSteps: dp800LearningSteps,
+  },
+};
+
+const CERT_IDS: CertId[] = ['dp700', 'dp800'];
+const ACTIVE_CERT_KEY = 'dp-active-cert';
+
+const nav: { name: NavPage; icon: string }[] = [
+  { name: 'Overview', icon: '◷' },
+  { name: 'Study Plan', icon: '▤' },
+  { name: 'Syllabus', icon: '⌘' },
+  { name: 'Notes', icon: '▧' },
+  { name: 'Labs & Projects', icon: '⚒' },
+  { name: 'Question Bank', icon: '☰' },
+  { name: 'Daily Quiz', icon: '✓' },
+  { name: 'Mock Exam', icon: '◫' },
+  { name: 'Progress & Analytics', icon: '◌' },
+  { name: 'Resources', icon: '↗' },
 ];
 
-type StudyDay = { day:number; date:string; title:string; topics:string[]; lab:string; mins:number; domain:string };
-type PlanSeed = [string, string[], string, string];
-const planTitles: PlanSeed[] = [
- ['Set your SQL foundation',['SQL platform landscape','T-SQL refresher','Relational design'],'Create a small Azure SQL schema','D1'],
- ['Meet vectors and AI data',['Embeddings and vector intuition','Models and tools','SSMS or VS Code setup'],'Connect to a database and inspect a vector example','D3'],
- ['Tables that fit the workload',['Data types and sizing','Keys and constraints','Rowstore and columnstore indexes'],'Design an order schema with constraints','D1'],
- ['Specialized table designs',['Temporal and ledger tables','Graph and external tables','In-memory OLTP'],'Compare temporal history with an audit log','D1'],
- ['JSON, sequences and partitions',['JSON columns and indexes','Sequences','Partition functions and schemes'],'Model a JSON attribute and date partition','D1'],
- ['Programmability building blocks',['Views and inline TVFs','Scalar functions','Stored procedures and triggers'],'Build a read view and a parameterized procedure','D1'],
- ['T-SQL for analytical queries',['CTEs and recursive CTEs','Window functions','Correlated subqueries and error handling'],'Rank sales and handle a failed transaction','D1'],
- ['Searchable and flexible T-SQL',['JSON query functions','Regex functions','Fuzzy matching and graph MATCH'],'Find likely duplicate customer names','D1'],
- ['AI-assisted SQL development',['Copilot security boundaries','MCP tools and model options','Instruction files and MCP endpoints'],'Draft a safe repository instruction file','D1'],
- ['Protect sensitive data',['Always Encrypted and column encryption','Dynamic Data Masking','Auditing'],'Choose a control for three PII scenarios','D2'],
- ['Identity and row security',['Row-Level Security','Object permissions','Passwordless access'],'Create and test tenant isolation','D2'],
- ['Secure service connections',['Managed Identity for models','REST, GraphQL and MCP endpoint security','Database configuration choices'],'Sketch least-privilege service access','D2'],
- ['Transactions under pressure',['Isolation levels','Concurrency controls','Blocking and deadlocks'],'Reproduce and diagnose a blocking chain','D2'],
- ['Read query performance signals',['Execution plans and DMVs','Query Store','Query Performance Insight'],'Compare a regressed query plan','D2'],
- ['Database projects and validation',['SQL Database Projects','SDK-style models','Build, publish and schema drift'],'Create a project from a database schema','D2'],
- ['Reliable database delivery',['Unit and integration tests','Git branches, PRs and conflicts','Secrets and deployment controls'],'Outline a guarded CI/CD release','D2'],
- ['Expose SQL data safely',['DAB config and entities','REST and GraphQL options','Relationships, procedures and views'],'Expose a catalog entity with pagination','D2'],
- ['Changes and observability',['Azure Monitor and App Insights','CDC, Change Tracking and CES','Functions SQL trigger and Logic Apps'],'Choose a change feed for an integration','D2'],
- ['Choose and manage models',['Model fit: language, modality and output','External model lifecycle','Endpoint access and governance'],'Write a model selection decision record','D3'],
- ['Build useful embeddings',['Choose source columns','Chunk size and overlap','Generation and refresh methods'],'Design an embedding refresh workflow','D3'],
- ['Find documents by meaning',['Full-text search','Vector types and dimensions','Vector indexes and distance metrics'],'Compare keyword and vector retrieval','D3'],
- ['Tune vector retrieval',['VECTOR_DISTANCE and VECTOR_SEARCH','ANN versus ENN','Recall, latency and index choices'],'Evaluate approximate search tradeoffs','D3'],
- ['Combine search signals',['Hybrid retrieval','Reciprocal rank fusion','Measure end-to-end search quality'],'Fuse text and semantic result rankings','D3'],
- ['Ground answers with RAG',['RAG use cases and trust boundaries','Send JSON context to a model','Prompt and response extraction'],'Map a grounded answer flow','D3'],
- ['Weak area clinic: AI',['Review missed AI questions','Revisit models and embeddings','Redo your weakest AI lab'],'Explain one vector search choice aloud','D3'],
- ['Weak area clinic: delivery',['Review security and performance misses','Revisit projects and Azure integration','Redo a deployment lab'],'Repair a deliberately unsafe pipeline','D2'],
- ['Weak area clinic: development',['Review object and T-SQL misses','Revisit graph, JSON and programmability','Redo your weakest SQL lab'],'Teach one commonly confused feature','D1'],
- ['Mock exam 01',['Timed mixed-domain practice','Flag and revisit uncertain items','Review explanations and evidence'],'Full practice set','D1'],
- ['Mock exam 02',['Second timed practice set','Review domain balance','Make a final weak-area list'],'Full practice set','D2'],
- ['Light review and confidence',['Review cheat sheets','Confirm exam logistics','Rest and prepare'],'No new lab today','D3']
-];
-const studyPlan: StudyDay[] = planTitles.map((p,i)=>{const dt=new Date(Date.UTC(2026,9,30+i));return {day:i+1,date:dt.toISOString().slice(0,10),title:p[0],topics:p[1],lab:p[2],mins:i>23?120:150,domain:p[3]};});
+const fresh: SavedProgress = {
+  done: [],
+  understood: [],
+  bookmarked: [],
+  scores: [],
+  scoreHistory: [],
+  missedIds: [],
+  examDate: '2026-11-29',
+  hours: 2.5,
+  streak: 0,
+  planDates: {},
+  activityDates: [],
+};
 
-type Q = { id:string; domain:string; topic:string; question:string; options:string[]; answer:number; explanation:string; docsUrl:string; difficulty:string };
-const starterQuestions: Q[] = [
- {id:'d1-01',domain:'D1',topic:'Constraints',question:'A booking system must reject a reservation whose end time is earlier than its start time. Which database feature enforces this rule for every writer?',options:['A CHECK constraint on the row','A default value on EndTime','A nonclustered index','A view used by the application'],answer:0,explanation:'A CHECK constraint validates each inserted or updated row regardless of which client submits it. A default only supplies a missing value; an index does not express this rule.',docsUrl:'https://learn.microsoft.com/sql/relational-databases/tables/unique-constraints-and-check-constraints',difficulty:'Core'},
- {id:'d1-02',domain:'D1',topic:'Window functions',question:'You need each order row plus the running total for its customer, ordered by purchase date. Which construct keeps every row while calculating the total?',options:['GROUP BY customer','SUM(amount) OVER (PARTITION BY customer ORDER BY purchase_date)','A scalar subquery without an order','DISTINCT customer'],answer:1,explanation:'A window aggregate computes over a partition while retaining detail rows. GROUP BY collapses rows into groups.',docsUrl:'https://learn.microsoft.com/sql/t-sql/queries/select-over-clause-transact-sql',difficulty:'Core'},
- {id:'d1-03',domain:'D1',topic:'Temporal tables',question:'An auditor asks what a customer address was at a prior point in time. Which design directly supports point-in-time row history?',options:['A system-versioned temporal table','Dynamic Data Masking','A filtered index','A sequence'],answer:0,explanation:'System-versioned temporal tables retain row versions with period boundaries and support FOR SYSTEM_TIME queries.',docsUrl:'https://learn.microsoft.com/sql/relational-databases/tables/temporal-tables',difficulty:'Core'},
- {id:'d1-04',domain:'D1',topic:'JSON',question:'A JSON payload is stored in nvarchar and you need to return one scalar property as a SQL value. Which function is the direct fit?',options:['OPENJSON','JSON_VALUE','JSON_MODIFY','FOR JSON'],answer:1,explanation:'JSON_VALUE extracts a scalar value from JSON text. OPENJSON returns a rowset; JSON_MODIFY changes a JSON value.',docsUrl:'https://learn.microsoft.com/sql/t-sql/functions/json-value-transact-sql',difficulty:'Core'},
- {id:'d1-05',domain:'D1',topic:'Stored procedures',question:'A database operation must accept parameters, perform several statements, and return output values. Which object is the best fit?',options:['View','Stored procedure','Scalar function','Sequence'],answer:1,explanation:'Stored procedures encapsulate multi-statement operations and support input/output parameters. Views and functions have different invocation and side-effect constraints.',docsUrl:'https://learn.microsoft.com/sql/relational-databases/stored-procedures/stored-procedures-database-engine',difficulty:'Core'},
- {id:'d1-06',domain:'D1',topic:'Sequences',question:'Several tables need identifiers from one shared number source, and gaps are acceptable. Which feature supplies values independently of a specific table?',options:['IDENTITY on each table','A SEQUENCE object','A DEFAULT constraint with GETDATE()','A computed column'],answer:1,explanation:'A sequence is a schema-scoped object that generates values on request and can be shared across tables. Identity values are tied to a particular table.',docsUrl:'https://learn.microsoft.com/sql/t-sql/statements/create-sequence-transact-sql',difficulty:'Core'},
- {id:'d2-01',domain:'D2',topic:'Row-Level Security',question:'A shared table contains records for many tenants. Every query must automatically return only the caller tenant’s rows. Which mechanism is designed for this?',options:['Dynamic Data Masking','Row-Level Security with a predicate function','A covering index','Columnstore compression'],answer:1,explanation:'RLS applies a filter predicate at the database boundary. DDM obscures selected values but does not filter rows.',docsUrl:'https://learn.microsoft.com/sql/relational-databases/security/row-level-security',difficulty:'Core'},
- {id:'d2-02',domain:'D2',topic:'Query Store',question:'After a deployment, a query becomes slower and you need to compare its historical plans and runtime. Which feature should you inspect first?',options:['Query Store','Database Mail','Change Tracking','SQL Agent alerts'],answer:0,explanation:'Query Store retains query, plan and runtime history, making it useful for regressions and plan comparison.',docsUrl:'https://learn.microsoft.com/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store',difficulty:'Core'},
- {id:'d2-03',domain:'D2',topic:'Database projects',question:'A team wants schema changes reviewed in source control and deployed as a declarative model. Which artifact should they build?',options:['A SQL Database Project','A database snapshot only','A bacpac for every commit','A query execution plan'],answer:0,explanation:'SQL Database Projects model schema as source files and can build a DACPAC for validation and deployment.',docsUrl:'https://learn.microsoft.com/sql/tools/sql-database-projects/sql-database-projects',difficulty:'Core'},
- {id:'d2-04',domain:'D2',topic:'Passwordless identity',question:'An Azure-hosted service needs database access without storing a password in configuration. What is the preferred identity pattern?',options:['Managed identity with a database principal and least privilege','A shared administrator password in a secret file','Anonymous access from a private network','A SQL login embedded in source code'],answer:0,explanation:'Managed identity lets an Azure workload obtain tokens without app-managed credentials; map it to a minimally privileged database principal.',docsUrl:'https://learn.microsoft.com/azure/azure-sql/database/authentication-aad-overview',difficulty:'Core'},
- {id:'d2-05',domain:'D2',topic:'Change Tracking',question:'An application needs to know which rows changed since its last synchronization, without requiring a full row-by-row historical audit. Which feature is a fit?',options:['Change Tracking','Always Encrypted','Query Store','Dynamic Data Masking'],answer:0,explanation:'Change Tracking records that rows changed and supports synchronization; CDC captures change data with historical values and is a different option.',docsUrl:'https://learn.microsoft.com/sql/relational-databases/track-changes/about-change-tracking-sql-server',difficulty:'Core'},
- {id:'d2-06',domain:'D2',topic:'Dynamic Data Masking',question:'A support role may query customer records but should see a partially obscured email value in ordinary query results. Which feature is intended to mask returned values?',options:['Dynamic Data Masking','Row-Level Security','Transparent Data Encryption','A nonclustered index'],answer:0,explanation:'Dynamic Data Masking changes how selected values appear to users without sufficient UNMASK privilege. It is not a substitute for access control or encryption.',docsUrl:'https://learn.microsoft.com/sql/relational-databases/security/dynamic-data-masking',difficulty:'Core'},
- {id:'d3-01',domain:'D3',topic:'Vector search',question:'A product catalog needs semantically similar results even when the query and description use different words. Which retrieval signal directly addresses this?',options:['Vector similarity over embeddings','A foreign key lookup','A CHECK constraint','A sequence value'],answer:0,explanation:'Embeddings represent semantic content as vectors; distance or similarity ranking can find meaning-related items despite lexical mismatch.',docsUrl:'https://learn.microsoft.com/sql/sql-server/ai/vectors',difficulty:'Core'},
- {id:'d3-02',domain:'D3',topic:'Hybrid search',question:'A support search must match exact error codes and also retrieve semantically related troubleshooting text. What approach combines both strengths?',options:['Hybrid search combining lexical and vector retrieval','Only a larger vector dimension','Only a clustered index','A trigger that rewrites queries'],answer:0,explanation:'Hybrid retrieval combines lexical matching for exact terms with vector similarity for semantic relevance; rank fusion can combine result lists.',docsUrl:'https://learn.microsoft.com/sql/sql-server/ai/vectors',difficulty:'Core'},
- {id:'d3-03',domain:'D3',topic:'RAG',question:'A chatbot must answer from a changing policy database and show grounded context. What is the central RAG sequence?',options:['Retrieve relevant records, provide them as context to a model, then generate an answer','Fine-tune the model after each question','Mask every result and skip retrieval','Generate an answer first, then search for supporting text'],answer:0,explanation:'RAG retrieves current relevant context at request time and supplies it to generation, improving grounding without retraining the model for each update.',docsUrl:'https://learn.microsoft.com/azure/search/retrieval-augmented-generation-overview',difficulty:'Core'},
- {id:'d3-04',domain:'D3',topic:'Embeddings',question:'A document’s body is edited after its embedding was generated. What should an embedding pipeline do?',options:['Regenerate the embedding for the changed content and keep its source version aligned','Keep the old vector permanently','Change the vector metric to cosine','Delete the source document'],answer:0,explanation:'An embedding must represent the current source content. A change pipeline should regenerate and persist a matching vector, ideally with versioning or retry handling.',docsUrl:'https://learn.microsoft.com/sql/sql-server/ai/vectors',difficulty:'Core'},
- {id:'d3-05',domain:'D3',topic:'Chunking',question:'A long manual must support retrieval of a focused passage while retaining enough context to answer a question. What should guide chunk design?',options:['Use meaningful boundaries and tune chunk size and overlap against retrieval quality','Put the entire manual in one chunk for every query','Split at arbitrary single-character boundaries','Embed only the document title'],answer:0,explanation:'Chunk boundaries and size affect context, embedding quality, retrieval precision and token cost. Evaluate chunking on representative queries.',docsUrl:'https://learn.microsoft.com/azure/search/vector-search-how-to-chunk-documents',difficulty:'Core'}
-];
-const questions: Q[] = [...starterQuestions, ...expandedQuestions];
-
-type Page = 'Today'|'Plan'|'Syllabus'|'Notes'|'Labs / Practice'|'Resources'|'Quiz'|'Mock exam'|'Progress';
-const nav: {name:Page;icon:string}[]=[{name:'Today',icon:'◷'},{name:'Plan',icon:'▤'},{name:'Syllabus',icon:'⌘'},{name:'Notes',icon:'▧'},{name:'Labs / Practice',icon:'⚒'},{name:'Resources',icon:'↗'},{name:'Quiz',icon:'✓'},{name:'Mock exam',icon:'◫'},{name:'Progress',icon:'◌'}];
-const bankKey='dp800-sprint-v1';
-type Saved={done:string[]; understood:string[]; bookmarked:string[]; scores:number[]; examDate:string; hours:number; streak:number; planDates?:Record<string,string>;activityDates?:string[]};
-const fresh:Saved={done:[],understood:[],bookmarked:[],scores:[],examDate:'2026-11-29',hours:2.5,streak:0,planDates:{},activityDates:[]};
-
-function displayDate(s:string){return new Date(`${s}T12:00:00`).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});}
-function localISODate(d=new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
-function addDays(s:string,n:number){const d=new Date(`${s}T12:00:00`);d.setDate(d.getDate()+n);return localISODate(d);}
-function daysBetween(a:string,b:string){return Math.round((Date.parse(`${b}T00:00:00Z`)-Date.parse(`${a}T00:00:00Z`))/86400000);}
-function schedulePlan(examDate:string,today=localISODate()){const span=Math.max(1,daysBetween(today,examDate));return Object.fromEntries(planTitles.map((_,i)=>[String(i+1),addDays(today,Math.min(span-1,Math.floor(i*span/planTitles.length)))]));}
-function rescheduleRemaining(examDate:string,today:string,done:string[],current:Record<string,string>={}){const remaining=planTitles.map((_,i)=>i+1).filter(n=>!done.includes(String(n)));const span=Math.max(1,daysBetween(today,examDate));const dates={...current};remaining.forEach((n,i)=>{dates[String(n)]=addDays(today,Math.min(span-1,Math.floor(i*span/remaining.length)));});return dates;}
-function currentStreak(activityDates:string[]=[]){const activity=new Set(activityDates);let date=localISODate();if(!activity.has(date))date=addDays(date,-1);let count=0;while(activity.has(date)){count++;date=addDays(date,-1);}return count;}
-function percent(done:string[],d:string){const days=studyPlan.filter(x=>x.domain===d);return days.length?Math.round(days.filter(x=>done.includes(String(x.day))).length/days.length*100):0;}
-function skillProgress(understood:string[],domain:Domain){const skills=domain.groups.flatMap(g=>g.skills);return skills.length?Math.round(skills.filter(skill=>understood.includes(skill)).length/skills.length*100):0;}
-function shuffled<T,>(items:T[]){const result=[...items];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}return result;}
-function selectMockQuestions(bank:Q[]){return shuffled(['D1','D2','D3'].flatMap((domain,i)=>shuffled(bank.filter(q=>q.domain===domain)).slice(0,[19,19,13][i])));}
-function findRelatedPractice(topic:string){const normalized=topic.toLowerCase();const domain=domains.find(d=>d.groups.some(g=>g.skills.includes(topic)))?.id??planTitles.find(p=>(p[1] as string[]).includes(topic))?.[3];const stop=new Set(['with','from','using','implement','configure','design','choose','create','and','the','for','data','database','solutions','search','skills']);const terms=normalized.split(/[^a-z0-9]+/).filter(w=>w.length>2&&!stop.has(w));const ranked=questions.filter(q=>!domain||q.domain===domain).map(q=>{const title=q.topic.toLowerCase(),body=`${q.question} ${q.explanation}`.toLowerCase();const score=terms.reduce((n,w)=>n+(title.includes(w)?4:0)+(body.includes(w)?1:0),0);return {q,score};}).sort((a,b)=>b.score-a.score);return ranked[0]?.score?ranked[0].q:null;}
-
-export default function SprintApp(){
- const [page,setPage]=useState<Page>('Today'),[saved,setSaved]=useState<Saved>(fresh),[ready,setReady]=useState(false),[toast,setToast]=useState(''),[search,setSearch]=useState(''),[openDomains,setOpenDomains]=useState<string[]>(['D1']),[topic,setTopic]=useState('Tables, data types, size, columns and indexes'),[practiceTopic,setPracticeTopic]=useState(''),[qIndex,setQIndex]=useState(0),[choice,setChoice]=useState<number|null>(null),[showAnswer,setShowAnswer]=useState(false),[sessionScore,setSessionScore]=useState(0),[quizComplete,setQuizComplete]=useState(false),[dailySession,setDailySession]=useState(0),[dark,setDark]=useState(false),[rebalance,setRebalance]=useState(false),[mockActive,setMockActive]=useState(false),[mockSession,setMockSession]=useState(0);
- useEffect(()=>{let initial={...fresh};try{const raw=localStorage.getItem(bankKey);if(raw)initial={...fresh,...JSON.parse(raw)};}catch{}const today=localISODate();if(!initial.examDate||initial.examDate<=today)initial.examDate=addDays(today,30);if(!Object.keys(initial.planDates??{}).length)initial.planDates=schedulePlan(initial.examDate,today);setSaved(initial);setReady(true);if('serviceWorker' in navigator){if(process.env.NODE_ENV==='production')navigator.serviceWorker.register('/sw.js').catch(()=>{});else navigator.serviceWorker.getRegistrations().then(registrations=>Promise.all(registrations.map(registration=>registration.unregister()))).then(()=>caches.keys()).then(keys=>Promise.all(keys.filter(key=>key.startsWith('dp800-sprint-')).map(key=>caches.delete(key)))).catch(()=>{});}},[]);
- useEffect(()=>{setDark(localStorage.getItem('dp800-dark-mode')==='true');},[]);
- useEffect(()=>{if(ready)localStorage.setItem('dp800-dark-mode',String(dark));},[dark,ready]);
- useEffect(()=>{if(ready){localStorage.setItem(bankKey,JSON.stringify(saved));}},[saved,ready]);
- useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),2500);return()=>clearTimeout(t);},[toast]);
- const activePlan=studyPlan.map(d=>({...d,date:saved.planDates?.[String(d.day)]??d.date,mins:Math.round(saved.hours*60)}));
- const today=localISODate();
- const day=activePlan.find(d=>d.date<=today&&!saved.done.includes(String(d.day)))??activePlan.find(d=>d.date>=today&&!saved.done.includes(String(d.day)))??activePlan.find(d=>!saved.done.includes(String(d.day)))??activePlan[activePlan.length-1];
- const mockQuestions=useMemo(()=>selectMockQuestions(questions),[mockSession]);
- const dayDone=saved.done.includes(String(day.day));
- const qList=useMemo(()=>shuffled(questions.filter(q=>q.domain===day.domain)).slice(0,5),[day.domain,dailySession]);
- const currentQ=qList[qIndex%qList.length];
- function switchPage(p:Page){setPage(p);setSearch('');setChoice(null);setShowAnswer(false);setQIndex(0);setSessionScore(0);setQuizComplete(false);if(p==='Quiz')setDailySession(x=>x+1);if(p!=='Mock exam')setMockActive(false);}
- function toggleDay(n:number){setSaved(s=>{const exists=s.done.includes(String(n));const activityDates=exists?(s.activityDates??[]):[...new Set([...(s.activityDates??[]),today])];return {...s,done:exists?s.done.filter(x=>x!==String(n)):[...s.done,String(n)],activityDates,streak:currentStreak(activityDates)};});}
- function markUnderstood(){const id=topic;setSaved(s=>({...s,understood:s.understood.includes(id)?s.understood.filter(x=>x!==id):[...s.understood,id]}));}
- function finishQuestion(){if(choice===null)return;setShowAnswer(true);if(choice===currentQ.answer)setSessionScore(x=>x+1);}
- function nextQuestion(){if(qIndex+1>=qList.length){setSaved(s=>({...s,scores:[...s.scores,Math.round(sessionScore/qList.length*100)]}));setQuizComplete(true);setToast(`Session complete · ${sessionScore}/${qList.length} correct`);return;}setQIndex(x=>x+1);setChoice(null);setShowAnswer(false);}
- function exportProgress(){const blob=new Blob([JSON.stringify(saved,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dp800-sprint-progress.json';a.click();URL.revokeObjectURL(a.href);}
- function importProgress(file:File){const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(String(reader.result));if(!Array.isArray(data.done)||!Array.isArray(data.understood))throw Error();setSaved({...fresh,...data});setToast('Progress imported');}catch{setToast('That file is not a valid Sprint export');}};reader.readAsText(file);}
- function clearProgress(){const examDate=addDays(today,30);setSaved({...fresh,examDate,planDates:schedulePlan(examDate,today)});setToast('Local progress cleared');}
- async function share(){try{if(navigator.share)await navigator.share({title:'DP-800 Sprint',text:'A focused study planner for DP-800.',url:location.href});else{await navigator.clipboard.writeText(location.href);setToast('Link copied to clipboard');}}catch{}}
- function rebalancePlan(){const remaining=activePlan.filter(d=>!saved.done.includes(String(d.day)));if(!remaining.length){setToast('All study sessions are complete');return;}const nextDates=rescheduleRemaining(saved.examDate,today,saved.done,saved.planDates);setSaved(s=>({...s,planDates:nextDates}));setRebalance(true);setToast(`Rescheduled ${remaining.length} sessions before exam day`);}
-
- return <div className={dark?'dark':''} style={dark?{'--paper':'#111d20','--card':'#17282b','--ink':'#e6efeb','--muted':'#a4b4ae','--line':'#2c4142','--nav':'#102f33','--teal':'#62b9aa','--teal-dark':'#7acdbd','--mint':'#203b38','--gold':'#d9af5c'} as React.CSSProperties:{}}><div className="shell">
- <aside className="sidebar"><div className="brand"><div className="brand-mark"><img src="/microsoft-certified-associate-badge.svg" alt="Microsoft Certified Associate badge"/></div><div><div className="brand-title">DP-800 Sprint</div><div className="brand-sub">Your focused study space</div></div></div><div><div className="nav-label">STUDY SPACE</div><nav className="nav-list">{nav.map(n=><button key={n.name} className={`nav-item ${page===n.name?'active':''}`} onClick={()=>switchPage(n.name)}><span className="nav-icon">{n.icon}</span>{n.name}</button>)}</nav></div><div className="sidebar-bottom">Independent community study resource.<br/>Skills outline last checked Oct 30, 2026.</div></aside>
- <main className="main"><div className="topbar"><div className="crumb">Study space <span style={{padding:'0 7px',color:'#acb9b4'}}>/</span> {page}</div><div className="topright"><span>Exam · {displayDate(saved.examDate)}</span><button className="iconbutton" title="Toggle dark mode" onClick={()=>setDark(x=>!x)}>{dark?'☼':'◐'}</button></div></div><div className="content">
- {page==='Today'&&<><div className="headerrow"><div><div className="eyebrow">{day.date<today?"Catch up on your next unfinished session":"Your next focused session"}</div><h1 className="title">Make today count.</h1><p className="subtitle">{displayDate(day.date)} <span style={{padding:'0 5px'}}>·</span> Day {day.day} of 30 <span style={{padding:'0 5px'}}>·</span> {Math.max(0,daysBetween(today,saved.examDate))} days until exam</p></div><div className="pill">● &nbsp; {saved.hours}h planned today</div></div>
-  <div className="grid stats">{[{l:'Plan progress',v:`${Math.round(saved.done.length/30*100)}%`,n:`${saved.done.length} of 30 sessions complete`},{l:'Current streak',v:`${saved.streak} days`,n:'A little consistency goes far'},{l:'Practice average',v:saved.scores.length?`${Math.round(saved.scores.reduce((a,b)=>a+b,0)/saved.scores.length)}%`:'—',n:`${saved.scores.length} sessions recorded`},{l:'Exam date',v:new Date(`${saved.examDate}T12:00:00`).toLocaleDateString('en-US',{month:'short',day:'numeric'}),n:'You have a plan to get there'}].map(x=><div className="card" key={x.l}><div className="stat-label">{x.l}</div><div className="stat-value">{x.v}</div><div className="stat-note">{x.n}</div></div>)}</div>
-  <div className="grid dash-grid"><section className="card"><div className="section-head"><div className="section-title">Today’s study list</div><button className="textlink" onClick={()=>switchPage('Plan')}>Full plan →</button></div><div className="plan-item"><button aria-label="Mark today's session complete" className={`plan-check ${dayDone?'done':''}`} onClick={()=>toggleDay(day.day)}>{dayDone?'✓':''}</button><div className="plan-copy"><div className="plan-title">{day.title}</div><div className="plan-meta">Day {day.day} · {day.domain} · {displayDate(day.date)}</div></div><span className="time">{(day.mins/60).toFixed(1)} hrs</span></div>{day.topics.map((x,i)=><div className="plan-item" key={i}><button aria-label={`Mark ${x} done`} className={`plan-check ${saved.understood.includes(x)?'done':''}`} onClick={()=>setSaved(s=>({...s,understood:s.understood.includes(x)?s.understood.filter(k=>k!==x):[...s.understood,x]}))}>{saved.understood.includes(x)?'✓':''}</button><div className="plan-copy"><div className="plan-title">{x}</div><div className="plan-meta">Focused topic · open notes to study</div></div><button className="textlink" onClick={()=>{setTopic(x);switchPage('Notes');}}>Notes →</button></div>)}<div className="catchup"><strong>Hands-on lab</strong><br/>{day.lab}</div><div style={{display:'flex',gap:9,flexWrap:'wrap'}}><button className="btn btn-primary" onClick={()=>{setTopic(day.topics[0]);switchPage('Notes');}}>Open today’s notes</button><button className="btn btn-secondary" onClick={()=>switchPage('Quiz')}>Take the daily check</button></div></section>
-  <div className="grid" style={{alignContent:'start'}}><section className="card"><div className="section-head"><div className="section-title">Progress by domain</div><button className="textlink" onClick={()=>switchPage('Progress')}>Details →</button></div>{domains.map(d=><div className="domain-row" key={d.id}><div className="domain-line"><span className="domain-name">{d.id} · {d.title}</span><span className="domain-pct">{percent(saved.done,d.id)}%</span></div><div className="progress-track"><div className="progress-fill" style={{width:`${percent(saved.done,d.id)}%`}}/></div></div>)}<div className="streak"><div className="streak-icon">✦</div><div><strong>{saved.streak}</strong><small>day study streak · progress saves on this device</small></div></div></section><section className="card"><div className="section-head"><div className="section-title">Share the sprint</div></div><p className="subtitle" style={{fontSize:12,marginBottom:14}}>Studying with other DP-800 candidates? Send them the plan.</p><button className="btn btn-secondary" onClick={share}>↗ &nbsp; Share with fellow candidates</button></section></div></div></>}
- {page==='Plan'&&<><div className="headerrow"><div><div className="eyebrow">{activePlan.length} sessions · {displayDate(activePlan[0].date)} — {displayDate(activePlan[activePlan.length-1].date)}</div><h1 className="title">Your study plan.</h1><p className="subtitle">A balanced route through the measured skills, with time to review.</p></div><button className="btn btn-secondary" onClick={rebalancePlan}>⟳ &nbsp; Rebalance remaining plan</button></div>{rebalance&&<div className="catchup">Your remaining sessions are spaced around your selected exam date. Check off completed sessions to keep your progress current.</div>}<div className="grid" style={{gap:10}}>{activePlan.map(d=><div className="card" key={d.day} style={{padding:'13px 17px',display:'flex',gap:14,alignItems:'center'}}><button className={`plan-check ${saved.done.includes(String(d.day))?'done':''}`} onClick={()=>toggleDay(d.day)}>{saved.done.includes(String(d.day))?'✓':''}</button><div style={{width:40,color:'#71827e',fontSize:10}}>DAY<br/><strong style={{fontSize:17,color:'var(--ink)'}}>{String(d.day).padStart(2,'0')}</strong></div><div style={{flex:1}}><div className="plan-title">{d.title}</div><div className="plan-meta">{displayDate(d.date)} · {d.domain} · {d.mins/60}h</div><div className="plan-meta">{d.topics.join(' · ')}</div></div><button className="textlink" onClick={()=>{setTopic(d.topics[0]);switchPage('Notes');}}>Study →</button></div>)}</div><div className="footer">Exam day · {displayDate(saved.examDate)} · Light revision and checklist. Adjust your exam date in Progress.</div></>}
- {page==='Syllabus'&&<><div className="headerrow"><div><div className="eyebrow">Skills measured · DP-800</div><h1 className="title">Know what matters.</h1><p className="subtitle">The official outline, expanded into 74 focused study topics. Select any topic to open its dedicated note.</p></div><a className="pill" href={guide} target="_blank" rel="noreferrer">Official study guide ↗</a></div><div className="pill" style={{marginBottom:18}}>✓ &nbsp; Last verified against Microsoft’s skills outline on Oct 30, 2026</div>{domains.map(d=><div key={d.id} className="syllabus-domain"><button className="domain-toggle" onClick={()=>setOpenDomains(x=>x.includes(d.id)?x.filter(k=>k!==d.id):[...x,d.id])}><span className="domain-letter">{d.id}</span><span className="domain-text"><strong>{d.title}</strong><small>{d.groups.reduce((a,g)=>a+g.skills.length,0)} study topics · {d.weight} of exam</small></span><span style={{width:80}}><span className="domain-pct">{skillProgress(saved.understood,d)}% of skills understood</span><div className="progress-track" style={{marginTop:7}}><div className="progress-fill" style={{width:`${skillProgress(saved.understood,d)}%`}}/></div></span><span style={{fontSize:18,color:'#78908a'}}>{openDomains.includes(d.id)?'−':'+'}</span></button>{openDomains.includes(d.id)&&<div className="skills">{d.groups.map(g=><div className="skill-group" key={g.name}><strong>{g.name}</strong><div className="skill-list">{g.skills.map(s=><button key={s} type="button" className={`skill-chip ${saved.understood.includes(s) ? "understood" : ""}`} onClick={()=>{setTopic(s);switchPage('Notes');}}>{s} <span aria-hidden="true">{saved.understood.includes(s) ? "✓" : "↗"}</span></button>)}</div></div>)}</div>}</div>)}<p className="footer">This unofficial community tool splits the guide combined tables-and-columnstore objective into two notes. Confirm Microsoft live outline before exam day; this site is not affiliated with Microsoft.</p></>}
- {page==='Notes'&&<NotesPage topic={topic} setTopic={setTopic} search={search} setSearch={setSearch} understood={saved.understood} toggle={markUnderstood} bookmarked={saved.bookmarked} setSaved={setSaved} onQuiz={()=>switchPage('Quiz')} onOpenLab={(t:string)=>{setPracticeTopic(t);switchPage('Labs / Practice');}}/>}
- {page==='Labs / Practice'&&<LabsPage syllabus={domains.map(({id,title,groups})=>({id,title,groups}))} initialTopic={practiceTopic} onOpenNotes={(t)=>{setTopic(t);switchPage('Notes');}} onOpenQuiz={()=>switchPage('Quiz')}/>} 
- {page==='Resources'&&<ResourcesPage onStart={()=>{setTopic('SQL platform landscape');setPage('Notes');}}/>}
- {page==='Quiz'&&(quizComplete?<section className="card"><div className="eyebrow">Five-question daily check complete</div><h1 className="title">{sessionScore} of {qList.length} correct.</h1><p className="subtitle">Your result is saved in Progress. Review a topic or try a fresh set from this domain.</p><div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:18}}><button className="btn btn-primary" onClick={()=>{setQuizComplete(false);setDailySession(x=>x+1);setSessionScore(0);setQIndex(0);setChoice(null);setShowAnswer(false);}}>Try five new questions</button><button className="btn btn-secondary" onClick={()=>{setTopic(day.topics[0]);switchPage('Notes')}}>Review today’s notes</button></div></section>:<QuizPage title="Daily knowledge check" subtitle={`Five randomized questions from ${day.domain}. Pick an answer, then review the reasoning.`} qList={qList} qIndex={qIndex} setQIndex={setQIndex} choice={choice} setChoice={setChoice} showAnswer={showAnswer} finish={finishQuestion} next={nextQuestion} currentQ={currentQ} score={sessionScore} total={qList.length} reset={()=>{setQIndex(0);setChoice(null);setShowAnswer(false);setSessionScore(0);setQuizComplete(false);setDailySession(x=>x+1)}}/>)}
- {page==='Mock exam'&&(mockActive?<MockExamPage key={mockSession} questions={mockQuestions} onFinish={(result:any)=>setSaved(s=>({...s,scores:[...s.scores,result.percent]}))} onRestart={()=>setMockSession(x=>x+1)} onReviewTopic={(value:string)=>{setTopic(value);switchPage('Notes');}}/>:<><div className="headerrow"><div><div className="eyebrow">Original practice questions · not exam dumps</div><h1 className="title">Mock exam.</h1><p className="subtitle">Microsoft currently lists 120 minutes for DP-800. This community simulation uses that duration; verify current details before your exam.</p></div><span className="pill">700 / 1000 is Microsoft’s passing score</span></div><div className="card" style={{maxWidth:710,margin:'auto'}}><div className="section-head"><span className="section-title">Timed practice · 120 minutes</span><span className="pill">51 of {questions.length} original questions</span></div><p className="subtitle" style={{fontSize:13}}>A randomized, 51-question practice simulation weighted to the DP-800 domains. Questions are original study material, not official exam questions. This single-choice practice interface is community-created; use Microsoft’s exam sandbox to learn the official interface.</p><div className="grid stats" style={{gridTemplateColumns:'repeat(3,1fr)'}}>{domains.map(d=><div key={d.id}><div className="stat-label">{d.id} · {d.weight}</div><div className="stat-value" style={{fontSize:17}}>{questions.filter(q=>q.domain===d.id).length} items in bank</div></div>)}</div><button className="btn btn-primary" onClick={()=>{setMockActive(true);setMockSession(x=>x+1);}}>Start 120-minute simulation →</button><div style={{marginTop:15,fontSize:11}}><a href="https://learn.microsoft.com/en-us/credentials/certifications/developing-ai-enabled-database-solutions/" target="_blank" rel="noreferrer" style={{color:'var(--teal)',textDecoration:'underline'}}>Official exam details ↗</a></div></div><p className="footer">No real exam questions are reproduced. This score is practice accuracy and does not predict an official scaled score.</p></>)}
- {page==='Progress'&&<><div className="headerrow"><div><div className="eyebrow">Your learning, on this device</div><h1 className="title">Steady progress.</h1><p className="subtitle">Your study activity stays in this browser unless you export it.</p></div><button className="btn btn-secondary" onClick={exportProgress}>↓ &nbsp; Export progress</button></div><div className="card" style={{marginBottom:16}}><div className="section-head"><div className="section-title">Exam settings</div></div><div className="grid" style={{gridTemplateColumns:'repeat(2,minmax(180px,1fr))',maxWidth:560}}><label className="stat-label">Exam date<input type="date" className="search" value={saved.examDate} min={today} onChange={e=>{const date=e.target.value;if(date)setSaved(s=>({...s,examDate:date,planDates:rescheduleRemaining(date,today,s.done,s.planDates)}));}}/></label><label className="stat-label">Daily study hours<input type="number" min="0.5" max="8" step="0.5" className="search" value={saved.hours} onChange={e=>setSaved(s=>({...s,hours:Math.min(8,Math.max(.5,Number(e.target.value)||.5))}))}/></label></div></div><p className="plan-meta">Changing your exam date automatically reschedules unfinished sessions. Session estimates follow your daily study hours.</p><div className="grid dash-grid"><section className="card"><div className="section-title">Study sessions completed by domain</div><p className="plan-meta">These percentages reflect checked plan sessions, not measured mastery of every syllabus skill.</p>{domains.map(d=><div key={d.id} className="domain-row" style={{marginTop:20}}><div className="domain-line"><span className="domain-name">{d.title}</span><span className="domain-pct">{percent(saved.done,d.id)}%</span></div><div className="progress-track"><div className="progress-fill" style={{width:`${percent(saved.done,d.id)}%`}}/></div></div>)}</section><section className="card"><div className="section-title">Practice scores</div>{saved.scores.length?saved.scores.slice(-8).reverse().map((x,i)=><div className="plan-item" key={i}><div className="plan-copy">Practice session {saved.scores.length-i}</div><strong>{x}%</strong></div>):<p className="subtitle" style={{fontSize:12,marginTop:12}}>No scores yet. A quick check is a useful place to start.</p>}</section></div><div className="card" style={{marginTop:16}}><div className="section-head"><div className="section-title">Move progress to another device</div><label className="btn btn-secondary" style={{cursor:'pointer'}}>↑ &nbsp; Import JSON<input type="file" accept="application/json" style={{display:'none'}} onChange={e=>e.target.files?.[0]&&importProgress(e.target.files[0])}/></label></div><p className="subtitle" style={{fontSize:12}}>Export a small JSON backup, then import it in another browser. Your data is stored locally, with no account required.</p><button className="btn btn-danger" style={{marginTop:10}} onClick={()=>{if(confirm('Clear all saved study progress on this device?'))clearProgress()}}>Reset local progress</button></div></>}
- <div className="footer">DP-800 Sprint is an unofficial community study tool, not affiliated with Microsoft. Always confirm the latest skills outline and exam details on Microsoft Learn. Study progress saves locally in this browser.</div>
- </div></main></div>{toast&&<div role="status" className="toast">{toast}</div>}</div>
+function displayDate(s: string) {
+  return new Date(`${s}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
-
-type Lesson={key:string;match:RegExp;title:string;level:string;overview:string;why:string;code:string;explain:string;trap:string;scenario:string;cheat:string[];compare:string[][];doc:string[];selfCheck?:{prompt:string;answer:string}};
-const lessonCatalog:Lesson[]=[
- {key:'specialized-objects',match:/specialized table|columnstore|temporal|ledger|external table|in-memory|partition|sequence|indexes|graph table|json column|json index/i,title:'Choose database objects for their workload',level:'Intermediate · physical and specialized structures',overview:'Start with a conventional rowstore table and add specialized structures only when the workload or guarantees justify them. Columnstore serves analytical scans; temporal tables keep system-managed history; ledger adds tamper-evident history; graph tables model node/edge relationships; external tables expose remote data; in-memory OLTP targets high-throughput transactional patterns.',why:'The exam asks you to select an object that meets a constraint or workload. Separate logical modeling from physical access paths: indexes speed selected access patterns, but add storage and write cost. Partitioning helps manage and eliminate ranges at scale; it is not an automatic query accelerator.',code:`-- System-versioned temporal table: retain prior row versions
-CREATE TABLE dbo.PriceHistory (
-  ProductId int NOT NULL,
-  Price decimal(12,2) NOT NULL,
-  ValidFrom datetime2 GENERATED ALWAYS AS ROW START NOT NULL,
-  ValidTo   datetime2 GENERATED ALWAYS AS ROW END   NOT NULL,
-  PERIOD FOR SYSTEM_TIME (ValidFrom, ValidTo),
-  CONSTRAINT PK_PriceHistory PRIMARY KEY (ProductId)
-)
-WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.PriceHistoryHistory));
-
-SELECT ProductId, Price
-FROM dbo.PriceHistory FOR SYSTEM_TIME AS OF '2026-01-01T00:00:00';`,explain:'System-versioned temporal tables keep current rows and a history table with system period boundaries. FOR SYSTEM_TIME AS OF reconstructs what the database recorded at a point in time; it does not prove when the real-world event occurred.',trap:'Temporal history is not the same as a business-effective date or an audit trail of who changed data. A columnstore index is not a universal replacement for rowstore. Partition elimination depends on predicates matching the partitioning key and boundaries.',scenario:'A compliance analyst needs the database-recorded product price as of last month. A temporal table supports point-in-time queries. If the business needs when the price was intended to be effective, model that business period separately.',cheat:['Choose the simplest table type that meets the guarantee.','Temporal = system-maintained row versions.','Ledger = tamper-evident history.','Graph = nodes and edges for relationship patterns.','Columnstore = analytics over many rows/columns.','Partitioning = manage and prune ranges when query predicates align.','Indexes improve some reads at write/storage cost.'],compare:[['Temporal','System-time row history','Reconstruct recorded prior values'],['Ledger','Tamper-evident change history','Detect unauthorized history alteration'],['Columnstore','Column-oriented compression/scans','Large analytical aggregations'],['Partitioning','Logical ranges across storage','Lifecycle management and aligned range pruning']],doc:['https://learn.microsoft.com/en-us/sql/relational-databases/tables/temporal-tables?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/security/ledger/ledger-overview?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/indexes/columnstore-indexes-overview?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/partitions/partitioned-tables-and-indexes?view=sql-server-ver17'],selfCheck:{prompt:'A report asks what value the database recorded as of a past timestamp. Which specialized table feature is designed for that query?',answer:'A system-versioned temporal table supports FOR SYSTEM_TIME point-in-time queries. Ledger and business-effective dates solve different requirements.'}},
- {key:'programmability',match:/programmability|view|stored procedure|scalar function|table-valued function|trigger/i,title:'Package database logic with programmable objects',level:'Intermediate · reusable database behavior',overview:'Views, functions, procedures, and triggers all package SQL logic, but they have different contracts. A view exposes a query as a named object. A function returns a value or table and can be used inside a query. A stored procedure is called as an operation and can run several statements. A trigger reacts automatically to a data or database event.',why:'Pick the object whose calling pattern fits the requirement. Put shared read shapes in views or inline table-valued functions. Use procedures for explicit, parameterized operations. Use triggers only when every write must cause database-side behavior and the operation can handle sets of rows.',code:`CREATE OR ALTER PROCEDURE dbo.GetCustomerOrders
-    @CustomerId int
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT OrderId, OrderDate, Total
-    FROM dbo.[Order]
-    WHERE CustomerId = @CustomerId
-    ORDER BY OrderDate DESC;
-END;
-GO
-
-EXEC dbo.GetCustomerOrders @CustomerId = 42;`,explain:'CREATE OR ALTER lets you deploy a procedure repeatedly without first dropping it on supported SQL Server versions. Parameters keep values separate from SQL text. SET NOCOUNT ON avoids extra row-count messages from each statement. GO is a client batch separator used by tools such as SSMS; it is not a T-SQL statement sent to the server.',trap:'A trigger fires once per statement, not once per affected row. The inserted and deleted pseudo-tables may each contain many rows. A scalar function is not a general replacement for a procedure, and user-defined functions have restrictions on side effects.',scenario:'A report needs the same customer-order join in several places: expose a view or inline TVF. A checkout workflow must validate and write several rows: call a stored procedure inside an explicit transaction. A mandatory audit reaction may use a set-based trigger.',cheat:['View = named query shape.','Scalar function = one value.','Table-valued function = rows usable in a query.','Procedure = explicit multi-statement operation.','Trigger = automatic reaction to a statement/event.','Design triggers for multi-row inserted/deleted sets.'],compare:[['View','Reusable read interface','Stable projection or simplified joins'],['Inline TVF','Parameterized table result','Composable filtered query'],['Stored procedure','Explicit operation','Parameters, output values and transaction flow'],['Trigger','Implicit database reaction','Cross-cutting invariant/audit where justified']],doc:['https://learn.microsoft.com/en-us/sql/relational-databases/stored-procedures/stored-procedures-database-engine?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/views/views?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/triggers/dml-triggers?view=sql-server-ver17'],selfCheck:{prompt:'A reporting endpoint needs a composable filtered rowset, while an order-placement action must perform several writes. Which object fits each?',answer:'Use an inline table-valued function for the composable rowset and a stored procedure for the explicit write operation. A trigger should not be used just to hide an operation that callers should invoke intentionally.'}},
- {key:'advanced-tsql',match:/advanced t-sql|json|regular expression|regex|fuzzy|graph match|correlated|error handling/i,title:'Advanced T-SQL: shape, search, and control results',level:'Intermediate → advanced · T-SQL patterns',overview:'Advanced T-SQL is still declarative: describe the result, and let the optimizer choose a plan. CTEs name a query expression, window functions calculate over rows without collapsing them, JSON functions bridge semi-structured payloads, and TRY...CATCH handles runtime failures. SQL Server 2025 adds regex and fuzzy-string functions; check the exact engine, compatibility level, and preview status.',why:'Use the smallest construct that expresses the task clearly. Preserve data types when converting JSON, keep parsing separate from validation, and measure complex expressions because functions can affect index use and estimates.',code:`-- Parse a JSON array of line items into rows
-DECLARE @payload nvarchar(max) =
-  N'{"items":[{"sku":"A-10","qty":2},{"sku":"B-20","qty":1}]}';
-
-SELECT item.sku, item.qty
-FROM OPENJSON(@payload, '$.items')
-WITH (sku nvarchar(40) '$.sku', qty int '$.qty') AS item;
-
--- SQL Server 2025 regex example (compatibility level 170+)
-SELECT CustomerId, Email
-FROM dbo.Customer
-WHERE REGEXP_LIKE(Email, '^[^@]+@[^@]+\\.[^@]+$');`,explain:'OPENJSON turns a JSON array into rows; WITH maps properties into typed SQL columns. REGEXP_LIKE returns a Boolean match. The compatibility-level requirement for REGEXP_LIKE is 170; check product version and current docs before using newer regex functions.',trap:'JSON text is not automatically validated against your business schema. OPENJSON can return errors or NULLs depending on shape and conversion; validate input. SQL Server 2025 fuzzy functions are preview and require preview configuration in applicable deployments. Graph MATCH requires graph node/edge tables; it is not a general graph query over ordinary tables.',scenario:'An import endpoint receives a JSON array of order lines. Parse it with OPENJSON into rows, validate quantity and SKU against relational tables, then write only validated rows in a transaction.',cheat:['CTE = named query expression scoped to one statement.','Window functions keep detail rows; GROUP BY collapses to groups.','JSON_VALUE extracts a scalar; OPENJSON parses objects/arrays into rows.','REGEXP_LIKE tests a pattern; LIKE handles simpler wildcard patterns.','Fuzzy match finds candidates; a human/business rule decides whether to merge.','Use TRY...CATCH and transactions to handle failures deliberately.','Check compatibility level, version, and Preview/GA status.'],compare:[['LIKE','Simple wildcard pattern','Email suffix or prefix checks'],['REGEXP_LIKE','Structured text patterns','Complex format checks on supported versions'],['EDIT_DISTANCE','Edit-operation count','Typo candidate distance'],['GRAPH MATCH','Patterns over graph node/edge tables','Relationship traversal']],doc:['https://learn.microsoft.com/en-us/sql/relational-databases/json/json-data-sql-server?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/t-sql/functions/regexp-like-transact-sql?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/fuzzy-string-match/overview?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/graphs/sql-graph-overview?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/t-sql/language-elements/try-catch-transact-sql?view=sql-server-ver17'],selfCheck:{prompt:'You need to return each object in a JSON array as a typed row. Which function should you reach for first?',answer:'OPENJSON with an explicit WITH schema is the direct rowset-oriented tool. Use JSON_VALUE when you only need a scalar property.'}},
- {key:'ai-tools',match:/ai-assisted|copilot|mcp|instruction file/i,title:'Use AI-assisted SQL tools safely',level:'Professional practice · review every suggestion',overview:'Copilot can help draft T-SQL, explain plans, and navigate code, but it does not know your full operational context unless that context is provided. MCP connects an assistant to tools and data; every tool connection expands what the assistant can read or do.',why:'Treat generated SQL as an untrusted first draft. Keep prompts free of secrets and customer data unless your organization has explicitly approved that workflow. Review permissions, execute generated changes in a disposable environment, inspect the plan, and add tests before production.',code:`# .github/copilot-instructions.md
-Use SQL Server T-SQL compatible with the project's declared target.
-Prefer parameterized SQL and explicit transactions for related writes.
-Never place credentials or production customer data in examples.
-For schema changes, include a migration and a rollback/recovery note.
-Ask before proposing destructive operations.`,explain:'Repository instruction files give the coding assistant project-specific guidance. They are not a security boundary and do not replace human review, access controls, or secret scanning. MCP tool permissions should follow least privilege and be scoped to the intended task.',trap:'An assistant can produce plausible but unsupported syntax, leak sensitive prompt context to a service, or run a tool with broader access than intended. Do not assume that an MCP connection is read-only unless the tool configuration enforces it.',scenario:'A developer asks Copilot to fix a migration. Let it explain the diff and draft a change in a branch; review the SQL, test against a disposable database, and require normal code-owner approval before deployment.',cheat:['Treat generated code as a proposal.','Do not paste secrets or unapproved customer data into prompts.','Use least-privilege MCP tools.','Instruction files guide behavior; they do not enforce policy.','Review destructive SQL and deployment scripts carefully.','Test the actual target engine and version.'],compare:[['Code completion','Suggests code at the cursor','Fast drafting; local context may be narrow'],['Chat assistant','Explains and drafts across context','Useful for reasoning; verify every fact'],['MCP tool','Lets an assistant call a capability','Powerful access; constrain permissions and scope']],doc:['https://learn.microsoft.com/en-us/training/modules/design-implement-sql-solutions-ai-assisted-tools/','https://docs.github.com/en/copilot/customizing-copilot/adding-repository-custom-instructions-for-github-copilot','https://learn.microsoft.com/en-us/azure/azure-sql/database/ai/sql-server-mcp-server?view=azuresql'] ,selfCheck:{prompt:'An MCP server can execute SQL against a shared database. What is the first access decision?',answer:'Scope it to least privilege and the minimum database/environment needed; distinguish read-only from write-capable tools and require review for changes.'}},
- {key:'performance',match:/performance|query store|execution plan|dmv|blocking|deadlock|index|isolation|concurren|statistics|configuration|query performance insight/i,title:'Tune from evidence, not intuition',level:'Intermediate · diagnose before changing',overview:'Query performance is the result of workload shape, data distribution, indexes, statistics, plan choices, service limits, and concurrency. An execution plan shows how one query was executed. Query Store keeps query and plan history so regressions can be compared over time.',why:'Begin with a measurable symptom and a representative workload. Compare estimated versus actual rows, identify expensive operators and waits, check statistics and indexes, then make one change and measure again. Indexes trade write/storage cost for selected read paths.',code:`-- Query Store: compare query plans and aggregated duration
-SELECT TOP (20)
-       q.query_id,
-       p.plan_id,
-       rs.avg_duration,
-       rs.count_executions
-FROM sys.query_store_query AS q
-JOIN sys.query_store_plan AS p
-  ON p.query_id = q.query_id
-JOIN sys.query_store_runtime_stats AS rs
-  ON rs.plan_id = p.plan_id
-ORDER BY rs.avg_duration DESC;`,explain:'Query Store views relate query text, plans, and runtime statistics. Runtime-stat rows are interval-based, so production analysis should choose a time interval and account for multiple rows per plan. Actual plans include runtime row counts; estimated plans do not execute the query.',trap:'The slowest-looking operator is not always the root cause. A bad row estimate early in the plan can make later choices expensive. Blocking is waiting; a deadlock is a cycle that SQL Server breaks by selecting a victim. Do not force a plan or add indexes without a measured reason.',scenario:'A query slowed immediately after a release. Use Query Store to identify the regressed plan, compare actual plans and row estimates, check changed predicates/statistics, and validate a corrective change on representative data.',cheat:['Capture the symptom and baseline first.','Read actual plan plus row estimates.','Use Query Store for history and regression analysis.','Use DMVs for current workload and waits.','Blocking is a wait; deadlock is a cycle.','Every index has write and storage cost.','Measure before and after.'],compare:[['Execution plan','How a query is executed','Find scans, joins, estimates and operators'],['Query Store','Historical query and plan data','Spot a plan regression'],['DMV','Current engine state and counters','Inspect waits, requests and index usage']],doc:['https://learn.microsoft.com/en-us/training/modules/optimize-database-performance/','https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/performance/display-an-actual-execution-plan?view=sql-server-ver17'],selfCheck:{prompt:'Query Store shows the same query became slower after a new plan appeared. What should you compare next?',answer:'Compare the old and new plans with runtime evidence and representative actual row counts, then identify which plan change or estimate difference explains the regression before applying a fix.'}},
- {key:'security',match:/security|row-level|rls|mask|encrypt|identity|permission|audit|passwordless|secrets management/i,title:'Protect data with layered controls',level:'Advanced · identity, authorization, confidentiality',overview:'Authentication establishes who connected; authorization controls what they may do. Data controls then limit rows, mask output, encrypt values, or record activity. No single feature replaces the others. Choose controls from a threat model and verify the identity source is trusted.',why:'Start with least-privilege identities and object permissions. Add row-level security when row visibility must follow a trusted principal. Use encryption when the threat is exposure of stored or selected values. Use auditing when you need an accountable record of activity.',code:`-- RLS filter predicate: compare row tenant to trusted session context
-CREATE FUNCTION Security.fn_tenantFilter(@TenantId int)
-RETURNS TABLE WITH SCHEMABINDING
-AS
-RETURN SELECT 1 AS allowed
-WHERE @TenantId = TRY_CONVERT(int, SESSION_CONTEXT(N'tenant_id'));
-GO
-
-CREATE SECURITY POLICY Security.TenantPolicy
-ADD FILTER PREDICATE Security.fn_tenantFilter(TenantId)
-ON dbo.Document
-WITH (STATE = ON);`,explain:'The filter predicate limits rows visible to the current session. The application must set tenant context only after authenticating the user and deriving tenant membership from trusted server-side identity. A security policy binds the predicate to the protected table.',trap:'Dynamic Data Masking does not prevent privileged access and is not encryption. RLS is only as trustworthy as how context is set. Always Encrypted protects selected columns from the database engine in supported configurations, but changes query and key-management constraints. Audit logs need access control and retention.',scenario:'A multi-tenant API pools database connections. On every request, set tenant context from the authenticated principal, and enforce it with RLS; clear or overwrite context when connections are reused.',cheat:['Authentication answers who; authorization answers what.','GRANT only required object permissions.','RLS filters rows; DDM masks output; encryption protects values.','Always Encrypted uses client-side keys in supported scenarios.','Managed identity avoids a stored app password where supported.','Audit access for accountability.','Validate tenant context and connection-pool behavior.'],compare:[['RLS','Row visibility','Tenant isolation at query boundary'],['DDM','Value masking','Reduce exposure in ordinary results'],['Always Encrypted','Client-side column encryption','Protect selected values from engine-side access'],['Auditing','Activity record','Investigate and demonstrate access']],doc:['https://learn.microsoft.com/en-us/sql/relational-databases/security/row-level-security?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/security/dynamic-data-masking?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/security/always-encrypted-database-engine?view=sql-server-ver17','https://learn.microsoft.com/en-us/azure/azure-sql/database/authentication-aad-overview?view=azuresql'],selfCheck:{prompt:'Which two protections solve different problems: ensuring a tenant cannot read another tenant’s rows, and hiding part of an email in ordinary query output?',answer:'Row-Level Security filters tenant rows; Dynamic Data Masking obscures returned values. DDM alone does not provide tenant isolation.'}},
- {key:'cicd',match:/ci\/cd|database project|source control|branch|pull request|pipeline|schema drift|deployment|testing strategy|reference data|static data|sdk-style|project build|update .*project|project and deploy/i,title:'Deliver database changes like application code',level:'Professional practice · repeatable and reviewable releases',overview:'A SQL Database Project represents a database schema as source files. Build validates the model and produces a DACPAC; deployment compares the model to a target and generates a change plan. Source control, tests, and approvals make these changes reviewable and repeatable.',why:'Treat database changes as production code. Build from a clean checkout, run validation and integration checks, store credentials in a secret manager or federated identity, review deployment effects, and monitor after release.',code:`# Illustrative GitHub Actions outline; pin actions and review permissions
-name: database-ci
-on: [pull_request]
-permissions:
-  contents: read
-jobs:
-  build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build SQL project
-        run: dotnet build ./Database/Database.sqlproj --configuration Release`,explain:'The pull request validates the project before merge. A separate protected deployment environment should use short-lived or federated credentials, an approval gate where required, and a reviewed DACPAC publish plan. Avoid putting connection strings in workflow text or repository files.',trap:'A successful build only validates the project model; it does not prove data migration safety, application compatibility, or performance. Schema drift is a difference between the model and a database, not necessarily an error to overwrite blindly. Action versions and permissions should be pinned and reviewed.',scenario:'A change renames a column used by two application versions. Release in stages: add a compatible replacement, deploy application readers/writers, backfill and validate, then remove the old column after telemetry confirms it is unused.',cheat:['Version database source with application code.','Build and test from a clean checkout.','Separate build credentials from deployment credentials.','Review publish plans and data-loss warnings.','Use protected environments and approvals.','Plan expand/migrate/contract for breaking changes.','Monitor deployments and keep a recovery plan.'],compare:[['SQL project build','Validates model and emits DACPAC','CI feedback'],['Publish/deployment plan','Compares model and target','Review intended changes'],['Schema drift report','Finds model/database differences','Investigate before reconciling']],doc:['https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/','https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-database-projects?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-publish?view=sql-server-ver17'],selfCheck:{prompt:'Why is a green SQL project build not enough to approve a production database release?',answer:'Build validates the model but not real data movement, application compatibility, deployment permissions, or runtime performance. Review the publish plan and test against representative data.'}},
- {key:'azure-integration',match:/data api builder|\bdab\b|rest|graphql|azure monitor|application insights|log analytics|change tracking|\bcdc\b|change event|\bces\b|logic apps|functions sql trigger|pagination|caching|filtering/i,title:'Expose and observe SQL solutions',level:'Professional practice · API boundaries and change flows',overview:'Data API Builder (DAB) exposes selected database entities through REST and GraphQL endpoints. The configuration decides which sources are visible, how they map to entities, and what permissions apply. Azure Monitor, Application Insights, and Log Analytics collect different layers of operational signals.',why:'Expose the smallest useful surface. Keep API authorization aligned with database permissions, use pagination and filters to protect workloads, and monitor request failures and database latency. Choose a change mechanism based on whether consumers need current changed keys or a detailed change stream.',code:`-- DAB configuration shape (connection details supplied securely)
-{
-  "data-source": { "database-type": "mssql" },
-  "runtime": { "rest": { "enabled": true }, "graphql": { "enabled": true } },
-  "entities": {
-    "Product": {
-      "source": { "object": "dbo.Product", "type": "table" },
-      "permissions": [{ "role": "reader", "actions": ["read"] }]
-    }
+function localISODate(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function addDays(s: string, n: number) {
+  const d = new Date(`${s}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return localISODate(d);
+}
+function daysBetween(a: string, b: string) {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+}
+function schedulePlan(studyPlan: StudyDay[], examDate: string, today = localISODate()) {
+  const span = Math.max(1, daysBetween(today, examDate));
+  return Object.fromEntries(studyPlan.map((d, i) => [String(d.day), addDays(today, Math.min(span - 1, Math.floor((i * span) / studyPlan.length)))]));
+}
+function rescheduleRemaining(studyPlan: StudyDay[], examDate: string, today: string, done: string[], current: Record<string, string> = {}) {
+  const remaining = studyPlan.map((d) => d.day).filter((n) => !done.includes(String(n)));
+  const span = Math.max(1, daysBetween(today, examDate));
+  const dates = { ...current };
+  remaining.forEach((n, i) => {
+    dates[String(n)] = addDays(today, Math.min(span - 1, Math.floor((i * span) / remaining.length)));
+  });
+  return dates;
+}
+function currentStreak(activityDates: string[] = []) {
+  const activity = new Set(activityDates);
+  let date = localISODate();
+  if (!activity.has(date)) date = addDays(date, -1);
+  let count = 0;
+  while (activity.has(date)) {
+    count++;
+    date = addDays(date, -1);
   }
-}`,explain:'This illustrates the configuration shape: a data source, runtime endpoints, and an entity with explicit permissions. Actual connection settings and supported properties depend on DAB version. Keep credentials outside committed files and validate configuration against the versioned DAB schema.',trap:'REST/GraphQL exposure is an API security boundary. Do not expose every table by default. Change Tracking records which rows changed for synchronization; CDC captures change details; triggers, Functions, Logic Apps, and event streaming have different latency and operational tradeoffs.',scenario:'A mobile catalog needs read-only paginated product access while inventory changes feed a downstream service. Expose a narrowly scoped DAB reader entity; use a change capture mechanism selected for the downstream freshness and payload requirements.',cheat:['Expose an explicit allowlist of entities.','Use role/action permissions and least privilege.','Paginate and bound client query shape.','Do not commit secrets in configuration.','Monitor API and database behavior together.','Change Tracking gives changed keys; CDC provides change data.','Choose event integration by freshness and delivery needs.'],compare:[['DAB REST','Resource endpoints','Simple HTTP clients and integrations'],['DAB GraphQL','Client-shaped graph queries','Related entities with controlled depth/permissions'],['Change Tracking','Changed primary keys','Synchronization when full row history is unnecessary'],['CDC','Captured row changes','Downstream processing that needs change values']],doc:['https://learn.microsoft.com/en-us/training/modules/integrate-sql-solutions-azure-services/','https://learn.microsoft.com/en-us/azure/data-api-builder/','https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/about-change-tracking-sql-server?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/about-change-data-capture-sql-server?view=sql-server-ver17'],selfCheck:{prompt:'A downstream consumer needs changed primary keys to synchronize its own cache but does not need every intermediate row version. Which mechanism is a likely fit?',answer:'Change Tracking is designed to identify changed rows for synchronization. If the consumer needs captured change values/history, compare CDC or an event-stream design instead.'}},
- {key:'models',match:/embedding|external model|model version|model selection|models and tools|chunk|foundry|multimodal|structured output/i,title:'Keep embeddings aligned with source data',level:'Advanced · content and model lifecycle',overview:'An embedding pipeline converts selected source text into a fixed-dimension vector. Store each vector with the passage, a stable source/chunk identity, and enough version metadata to know when it is stale.',why:'A vector is only useful while it represents the current source text and intended model. Keep a source content hash and model version; regenerate asynchronously when text, chunking, or model version changes.',code:`CREATE TABLE dbo.ChunkEmbedding (
-  ChunkId bigint NOT NULL PRIMARY KEY,
-  SourceId bigint NOT NULL,
-  ContentHash varbinary(32) NOT NULL,
-  ModelName sysname NOT NULL,
-  Content nvarchar(max) NOT NULL,
-  Embedding vector(1536) NULL,
-  EmbeddedAt datetime2 NULL
-);`,explain:'The vector dimension is part of the data contract and must match the embedding model output. The rowversion helps detect source changes; production pipelines may prefer an explicit content hash and model/version field. Exact vector syntax and model integration differ by SQL product and release.',trap:'Embeddings can become stale when source text, chunking rules, or the model changes. Do not embed irrelevant/private columns by default. A trigger is not automatically the best place for a network call; use an asynchronous, retryable process when model latency and failure should not block writes.',scenario:'A policy article is edited and the embedding model is upgraded. Mark affected chunks stale, regenerate embeddings with the new model in a retryable batch, then switch search to the fully populated model version.',cheat:['Select source fields that carry answerable meaning.','Chunk at semantic boundaries and respect token limits.','Record the embedding model and content version.','Refresh on source, chunking, or model change.','Make generation retryable and idempotent.','Keep original text for citations and access checks.'],compare:[['Full document embedding','One vector per document','Short uniform records'],['Chunk embeddings','One vector per passage','Long documents and focused citations'],['Synchronous trigger','Blocks write path','Only small deterministic local work'],['Async change pipeline','Decouples model calls','External latency, retries and scale']],doc:['https://learn.microsoft.com/en-us/training/modules/design-implement-models-embeddings-with-sql/','https://learn.microsoft.com/en-us/azure/search/vector-search-how-to-chunk-documents','https://learn.microsoft.com/en-us/sql/sql-server/ai/vectors?view=sql-server-ver17'],selfCheck:{prompt:'What metadata lets you determine whether a stored vector still represents the source passage and which model produced it?',answer:'Track a source version or content hash, chunk identity/version, and model name/version with each embedding.'}},
- {key:'vector-search',match:/vector|intelligent search|semantic search|hybrid|full-text|reciprocal rank|\bann\b|\benn\b|approximate nearest|exact nearest/i,title:'Choose and evaluate search strategies',level:'Advanced · exact, approximate, and hybrid retrieval',overview:'Full-text search ranks lexical matches. Exact vector search computes distance against candidates and returns the true nearest neighbors. Approximate vector search uses a vector index to reduce work and can trade recall for latency. Hybrid search combines lexical and vector rankings; reciprocal rank fusion (RRF) merges rank positions rather than raw scores.',why:'Choose based on query intent, dataset size, freshness, latency, and evaluation results. Filter candidates by authorization and metadata before returning content. Measure recall against exact search and task relevance, not only query duration.',code:`-- Small example: exact nearest-neighbor ranking over vector(3) data
-DECLARE @qv vector(3) = '[0.1, 0.2, 0.3]';
-SELECT TOP (10)
-       ChunkId,
-       VECTOR_DISTANCE('cosine', @qv, Embedding) AS Distance
-FROM dbo.DemoChunk
-ORDER BY Distance;
-
--- VECTOR_DISTANCE is exact; vector-index ANN uses VECTOR_SEARCH.
--- Check the current platform/version docs for index syntax and status.`,explain:'VECTOR_DISTANCE calculates exact distance and does not use a vector index by itself. On supported platforms, VECTOR_SEARCH uses a vector index for approximate nearest neighbors. Current status differs: vector index/search are GA in Azure SQL Database, Fabric SQL database, and some Azure SQL MI policies, but Preview in SQL Server 2025 and SQL MI using its SQL Server 2025 update policy.',trap:'Do not call VECTOR_DISTANCE itself ANN. “kNN” describes exhaustive nearest-neighbor ranking in many docs, while Microsoft’s current vector docs call exact search ENN. Do not compare raw lexical scores with vector distances directly; use rank fusion or calibrated scoring. SQL Server 2025 vector index syntax/status can change while Preview.',scenario:'A catalogue must find exact model numbers and semantically similar product descriptions. Run lexical and vector retrieval, apply the same tenant and availability filters, fuse ranked lists with RRF, and evaluate against labeled queries.',cheat:['Full-text is useful for exact words and codes.','Vector distance is exact and scans candidate vectors.','Vector search/index can be approximate and faster.','Measure recall versus exact results.','RRF combines rank positions from multiple retrievers.','Use the same authorization filters on every retrieval path.','Check per-platform GA/Preview status.'],compare:[['Full-text','Term-based matching','Error codes and names'],['ENN with VECTOR_DISTANCE','Exact distance over candidates','Smaller/filterable sets or evaluation baseline'],['ANN with vector index','Fast approximate retrieval','Large vector sets with acceptable recall'],['Hybrid + RRF','Combined ranked lists','Mixed lexical and semantic intent']],doc:['https://learn.microsoft.com/en-us/training/modules/design-implement-intelligent-search-with-sql/','https://learn.microsoft.com/en-us/sql/sql-server/ai/vectors?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-distance-transact-sql?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-search-transact-sql?view=sql-server-ver17'],selfCheck:{prompt:'You need an exact baseline for evaluating a vector index, and you also need a faster approximate production query. Which SQL pattern fits each?',answer:'Use VECTOR_DISTANCE ordered over the filtered candidates for an exact baseline. Use VECTOR_SEARCH with a supported vector index for approximate search; check feature status for the target service.'}},
- {key:'rag',match:/retrieval-augmented|\brag\b|sp_invoke_external_rest_endpoint|language model|model response|json for language|send results/i,title:'Build a grounded RAG request',level:'Advanced · retrieve, ground, generate, validate',overview:'Retrieval-augmented generation (RAG) retrieves relevant data at request time, adds that data to a model prompt, and asks the model to generate a response grounded in the supplied context. The database retrieval remains an ordinary secured query; the model is not an authorization system.',why:'The reliable sequence is: authenticate the user, retrieve only allowed records, limit and format context, invoke the model through a protected endpoint, parse its response, and show citations or a no-answer outcome when evidence is weak.',code:`-- Illustrative REST invocation pattern; endpoint and payload are service-specific
-DECLARE @response nvarchar(max);
-DECLARE @payload nvarchar(max) =
-  JSON_OBJECT('messages': JSON_ARRAY(
-    JSON_OBJECT('role':'user',
-      'content': CONCAT(N'Answer only from this context: ', @context))));
-
-EXEC sys.sp_invoke_external_rest_endpoint
-  @url = N'https://<approved-endpoint>/chat/completions',
-  @method = 'POST',
-  @headers = N'{"Content-Type":"application/json"}',
-  @payload = @payload,
-  @response = @response OUTPUT;`,explain:'The example shows the shape, not a universal endpoint contract: model providers require different URLs, authentication, version parameters, and JSON payloads. The stored procedure returns an HTTP response envelope; parse the documented provider response carefully and handle non-2xx status, timeouts, retries, and output limits.',trap:'Never send unauthorized rows to a model. Prompt text is not a security control. Model output is untrusted text and should be validated before using it in SQL or business actions. Endpoint allowlists, credentials, outbound network controls, and cost limits must be configured for the target product.',scenario:'A staff assistant answers policy questions. Filter retrieval by the authenticated staff member’s scope, include document titles and passage IDs, instruct the model to cite those sources, and return “not found” when retrieval has no relevant evidence.',cheat:['Retrieve authorized evidence before generation.','Keep context focused and cite source IDs.','Use endpoint-specific payload/authentication docs.','Handle REST status, timeout and retry behavior.','Treat model output as untrusted.','Never let the model invent database permissions.','Measure groundedness, latency and token cost.'],compare:[['Fine-tuning','Changes model behavior through training','Stable style/knowledge patterns, not live private facts'],['RAG','Supplies retrieved context at request time','Fresh, source-linked organizational facts'],['Direct SQL response','Returns structured database result','Exact values and deterministic records']],doc:['https://learn.microsoft.com/en-us/training/modules/design-implement-rag-with-sql/','https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql?view=azuresqldb-current','https://learn.microsoft.com/en-us/azure/search/retrieval-augmented-generation-overview'],selfCheck:{prompt:'A user can access only their department’s documents. At what point must the access filter be applied in a RAG flow?',answer:'During retrieval, before any context is sent to the model. The model prompt cannot enforce the user’s authorization boundary.'}},
- {key:'platform',match:/platform|refresher|setup|tooling|foundation/i,title:'Start here: what SQL is',level:'Beginner · start here',overview:'SQL is a language for asking a database to store, find, change, and protect structured information. A relational database stores information in tables. A table has columns (the kinds of facts) and rows (one item each). SQL Server is the database product; T-SQL is Microsoft’s SQL dialect, which adds variables, error handling, procedures, and other programming features.',why:'Picture a library: tables are organized catalogs, rows are individual books, columns are title or author, and a query is your request to find the books you need. The database engine checks your request, reads data and returns a result set.',code:`-- A query asks for rows from a table
-SELECT FirstName, City
-FROM dbo.Customer
-WHERE City = N'Pune'
-ORDER BY FirstName;`,explain:'SELECT names the columns to return. FROM identifies the table. WHERE keeps only matching rows. ORDER BY sorts the answer. The semicolon marks the end of a statement. dbo is a common schema, which is a namespace inside a database.',trap:'SQL keywords are not usually case-sensitive in SQL Server, but string values and identifiers can be case-sensitive depending on the collation. A query reads rows; it does not change them unless it uses a data-changing statement.',scenario:'A support analyst needs the names of customers in one city, alphabetically. Use SELECT, filter with WHERE, and sort with ORDER BY.',cheat:['A database stores related data and manages safe access to it.','A table has columns and rows.','T-SQL is SQL Server’s dialect of SQL.','SELECT reads; INSERT, UPDATE and DELETE change data.','Use WHERE to filter and ORDER BY to sort.','Practice on sample data before changing real data.'],compare:[['SQL','Query language family','Portable idea; exact syntax varies by product'],['T-SQL','Microsoft SQL dialect','Adds variables, procedural flow and SQL Server features'],['SQL Server','Database engine product','Runs and manages databases'] ],doc:['https://learn.microsoft.com/en-us/sql/sql-server/what-is-sql-server?view=sql-server-ver17','https://learn.microsoft.com/en-us/shows/programming-databases-with-t-sql-for-beginners/']},
- {key:'select',match:/select|filter|query|refresher/i,title:'Read data with SELECT',level:'Beginner · query essentials',overview:'A SELECT statement describes the result you want. It does not normally promise an order unless you say ORDER BY. Learn one clause at a time: choose columns, choose a table, filter rows, group when needed, and sort the final result.',why:'Treat the query as a recipe for a result table. Explicit columns make the result easier to understand than SELECT *. Use TOP to limit a sample, but still add ORDER BY if you need a predictable sample.',code:`SELECT TOP (10)
-    ProductId,
-    ProductName,
-    Price
-FROM dbo.Product
-WHERE Price >= 20
-ORDER BY Price DESC;`,explain:'TOP (10) returns at most ten rows. WHERE filters before the output is returned. DESC means highest first; ASC means lowest first. dbo.Product is a two-part object name: schema.table.',trap:'Without ORDER BY, row order is unspecified. NULL is a special marker for missing or unknown data; compare it with IS NULL or IS NOT NULL, not = NULL. Use parameters instead of building SQL by concatenating untrusted input.',scenario:'Show the ten most expensive active products. Filter Active = 1 and order by Price descending before using TOP.',cheat:['List only columns you need.','WHERE filters individual rows.','ORDER BY is required for dependable ordering.','Use IS NULL for missing values.','Use parentheses to make mixed AND/OR conditions clear.','Parameterize values supplied by users.'],compare:[['WHERE','Filters rows before grouping','Price > 20'],['HAVING','Filters groups after GROUP BY','COUNT(*) > 3'],['ORDER BY','Sorts returned results','Price DESC']],doc:['https://learn.microsoft.com/en-us/sql/t-sql/queries/select-transact-sql?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/t-sql/language-elements/null-and-unknown-transact-sql?view=sql-server-ver17']},
- {key:'joins',match:/join|relational|relationships/i,title:'Connect related tables with JOIN',level:'Beginner · relational thinking',overview:'A relational database separates facts into tables and connects them with keys. A JOIN combines related rows for one result. A primary key identifies one row; a foreign key stores a reference to a row in another table.',why:'Suppose each order row stores a CustomerId. Joining Orders to Customers lets a report show the customer name next to each order without copying that name into every order row.',code:`SELECT o.OrderId, c.CustomerName, o.OrderDate
-FROM dbo.[Order] AS o
-INNER JOIN dbo.Customer AS c
-  ON c.CustomerId = o.CustomerId;`,explain:'AS assigns short aliases. The ON expression tells SQL Server which key values match. INNER JOIN returns only matching pairs. LEFT JOIN keeps every row from the left table, even when there is no match on the right.',trap:'A missing or incomplete ON condition can multiply rows. Join on the intended key, then sanity-check row counts. Filtering the nullable side of a LEFT JOIN in WHERE can accidentally remove unmatched rows.',scenario:'Show all customers, including those with no orders: start from Customer and LEFT JOIN Order on CustomerId.',cheat:['Primary keys identify rows.','Foreign keys connect tables and can enforce referential integrity.','INNER JOIN keeps matches only.','LEFT JOIN keeps every left-side row.','Use explicit ON conditions.','Check whether joins create duplicate-looking rows.'],compare:[['INNER JOIN','Only matched rows','Orders with a valid customer'],['LEFT JOIN','All left rows plus matches','All customers, even with zero orders'],['CROSS JOIN','Every possible pair','Intentional combinations; row count can grow quickly']],doc:['https://learn.microsoft.com/en-us/sql/relational-databases/performance/joins?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/tables/primary-and-foreign-key-constraints?view=sql-server-ver17']},
- {key:'schema',match:/table|data type|constraint|sequence|partition|relational design/i,title:'Design dependable tables',level:'Beginner → intermediate · data structure',overview:'Schema design defines what data is stored and which values are allowed. Choose a type that matches the value, require fields that must exist, and encode stable business rules with constraints. Keys let other tables refer to records safely.',why:'Good schemas prevent invalid data at the point of storage. Store dates as date/time types, exact currency as decimal, and identifiers with an appropriate integer or unique identifier type. Avoid storing numbers as text when they need numeric comparisons.',code:`CREATE TABLE dbo.Customer (
-  CustomerId int IDENTITY(1,1) NOT NULL,
-  Email nvarchar(320) NOT NULL,
-  CreatedAt datetime2 NOT NULL
-    CONSTRAINT DF_Customer_CreatedAt DEFAULT SYSUTCDATETIME(),
-  CONSTRAINT PK_Customer PRIMARY KEY (CustomerId),
-  CONSTRAINT UQ_Customer_Email UNIQUE (Email)
-);`,explain:'IDENTITY generates a table-specific number; it is not a guarantee of gap-free numbering. NOT NULL requires a value. DEFAULT supplies a value when an insert omits the column. PRIMARY KEY enforces unique, non-null row identity; UNIQUE enforces another uniqueness rule.',trap:'A DEFAULT does not validate a supplied value. A CHECK constraint can enforce a row rule but CHECK comparisons involving NULL can be UNKNOWN, so use NOT NULL when nulls are forbidden. Choose nvarchar for Unicode text when needed.',scenario:'A booking must end after it starts: use NOT NULL datetime2 columns and a CHECK (EndsAt > StartsAt) constraint.',cheat:['Select types for meaning and range, not just convenience.','Primary key = row identity.','Foreign key = valid reference.','UNIQUE = no duplicate value or combination.','CHECK = row-level condition.','DEFAULT fills an omitted value; it does not block bad supplied values.'],compare:[['IDENTITY','Counter owned by one table','Common row key'],['SEQUENCE','Independent number generator','Share numbers across tables'],['DEFAULT','Value used when omitted','Creation timestamp']],doc:['https://learn.microsoft.com/en-us/sql/relational-databases/tables/create-tables-database-engine?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/tables/unique-constraints-and-check-constraints?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/tables/primary-and-foreign-key-constraints?view=sql-server-ver17']},
- {key:'aggregation',match:/group|aggregate|window|cte|correlated|advanced t-sql/i,title:'Summarize and analyze rows',level:'Intermediate · query patterns',overview:'Aggregate functions turn many input rows into a summary. GROUP BY returns one row per group. Window functions calculate across related rows while keeping the original detail rows. A common table expression (CTE) gives a name to one query expression for the statement that follows.',why:'Use GROUP BY for totals by category; use a window function when each detail row also needs a rank, running total, or group total.',code:`-- One row per customer
-SELECT CustomerId, COUNT(*) AS OrderCount
-FROM dbo.[Order]
-GROUP BY CustomerId
-HAVING COUNT(*) >= 2;
-
--- Every order remains visible, with a customer running total
-SELECT CustomerId, OrderDate, Total,
-       SUM(Total) OVER (
-         PARTITION BY CustomerId ORDER BY OrderDate
-         ROWS UNBOUNDED PRECEDING
-       ) AS RunningTotal
-FROM dbo.[Order];`,explain:'COUNT(*) counts rows. GROUP BY collapses rows into groups; HAVING filters those groups. OVER defines a window, PARTITION BY restarts calculations per customer, and ORDER BY determines the running sequence.',trap:'WHERE filters rows before groups exist; HAVING filters groups. GROUP BY can reduce row count; a window function generally does not. Specify a frame for cumulative totals when predictable behavior matters.',scenario:'Rank each employee’s sales within their own region without losing individual sales rows. Use ROW_NUMBER() OVER (PARTITION BY RegionId ORDER BY Sales DESC).',cheat:['COUNT, SUM, AVG, MIN and MAX aggregate values.','GROUP BY defines the summary grain.','HAVING filters aggregate groups.','OVER makes a window calculation.','PARTITION BY resets the calculation.','ORDER BY inside OVER controls analytic order.'],compare:[['GROUP BY','One result row per group','Department totals'],['Window function','Adds an analytic value to detail rows','Rank every order within a customer'],['CTE','Names a query expression','Make a multi-step query easier to read']],doc:['https://learn.microsoft.com/en-us/sql/t-sql/queries/select-group-by-transact-sql?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/t-sql/queries/select-over-clause-transact-sql?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/t-sql/queries/with-common-table-expression-transact-sql?view=sql-server-ver17']},
-
- {key:'ai',match:/vector|embedding|semantic search|hybrid|rag|model/i,title:'Connect SQL data to AI search',level:'Advanced · AI data patterns',overview:'An embedding is a list of numbers produced by a model to represent content. Similar meanings often land near each other in vector space. Vector retrieval finds nearby vectors; hybrid retrieval combines lexical matching and vector similarity. Retrieval-augmented generation (RAG) supplies retrieved records as grounding context for a language model.',why:'Keep the original text and metadata alongside embeddings so results can be cited, filtered, refreshed, and checked for access rights. Chunk long documents into useful passages before generating embeddings.',code:`-- Conceptual exact vector ranking; check engine/version support
-SELECT TOP (5) ChunkId,
-       VECTOR_DISTANCE('cosine', Embedding, @queryVector) AS Distance
-FROM dbo.DocumentChunk
-ORDER BY Distance;`,explain:'The query vector is generated for the user’s question. VECTOR_DISTANCE compares it with stored document vectors. Smaller distance means closer under the selected metric. The exact type, index support and function availability vary by SQL product and version.',trap:'An embedding is not a keyword index and is not the source of truth. Refresh it when source text changes. Approximate nearest neighbor (ANN) may trade recall for speed; exact nearest neighbor (ENN) searches exhaustively. Protect retrieved records with the same authorization rules as ordinary queries.',scenario:'A help center must find relevant paragraphs even when the user uses different wording, then answer with source-grounded context. Chunk the articles, embed them, retrieve top passages, apply access filters, and send concise context to a model.',cheat:['Embeddings represent content as vectors.','Chunk by meaning and token budget.','Vector distance ranks semantic proximity.','Full-text is strong for exact terms.','Hybrid search combines lexical and semantic signals.','RAG retrieves evidence before generation.','Re-check permissions on every retrieved record.'],compare:[['Full-text','Lexical terms and phrases','Exact product codes'],['Vector search','Semantic similarity','Paraphrased questions'],['Hybrid + RRF','Fuse ranked lists','Mix exact terms with semantic matches']],doc:['https://learn.microsoft.com/en-us/sql/sql-server/ai/vectors?view=sql-server-ver17','https://learn.microsoft.com/en-us/azure/search/retrieval-augmented-generation-overview']},
- {key:'projects',match:/project|ci\/cd|deploy|database project|git|pipeline|dab|rest|graphql|azure monitor|change tracking|cdc|performance|query store|index/i,title:'Build, tune and ship a database',level:'Intermediate → professional · production',overview:'A production database needs a repeatable schema, tested changes, controlled deployment, observability and a performance feedback loop. SQL Database Projects model schema in source control; builds validate the model and produce a deployable artifact. Query Store and execution plans help explain query behavior.',why:'Treat schema changes as reviewed code: branch, edit, build, test, inspect the deployment plan, then release through a controlled pipeline. Monitor the workload after release and keep rollback/recovery plans.',code:`-- A safe transaction shape for a related set of writes
-SET XACT_ABORT ON;
-BEGIN TRY
-  BEGIN TRANSACTION;
-  UPDATE dbo.Inventory
-    SET Quantity = Quantity - @quantity
-    WHERE ProductId = @productId
-      AND Quantity >= @quantity;
-  IF @@ROWCOUNT <> 1 THROW 50001, 'Insufficient inventory', 1;
-  INSERT dbo.OrderLine(ProductId, Quantity)
-    VALUES (@productId, @quantity);
-  COMMIT TRANSACTION;
-END TRY
-BEGIN CATCH
-  IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
-  THROW;
-END CATCH;`,explain:'A transaction groups changes so they commit together. The condition prevents inventory from going below zero. TRY/CATCH handles failure and THROW preserves it for the caller. Production logic also needs validation, appropriate isolation and reliable error reporting.',trap:'Do not optimize from intuition alone: capture the actual plan and workload evidence. Indexes speed some reads but add write/storage cost. A deployment script can be syntactically valid and still cause data loss; review the generated plan and test realistic data.',scenario:'A release adds a required column to a large live table. Plan a backward-compatible staged change, populate existing rows safely, monitor it, and remove the old application path only after all clients have moved.',cheat:['Source-control the database model.','Build and test every change.','Review deployment effects and data movement.','Use transactions for related writes.','Measure plans, waits and Query Store history.','Monitor after release and plan recovery.'],compare:[['Execution plan','Explains the chosen work','Find scans, joins, estimates and expensive operators'],['Query Store','Persists query and plan history','Spot regressions over time'],['Index','Access path for selected workloads','Balance reads against write/storage costs']],doc:['https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-database-projects?view=sql-server-ver17','https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store?view=sql-server-ver17','https://learn.microsoft.com/en-us/azure/data-api-builder/']}
-];
-
-function ResourcesPage({onStart}:{onStart:()=>void}){
- const paths=[
-  {d:'D1',title:'Design and develop database solutions',time:'7 hr 11 min · 4 modules',url:'https://learn.microsoft.com/en-us/training/paths/design-develop-database-solutions/',modules:[['Design and implement database objects with SQL','https://learn.microsoft.com/en-us/training/modules/design-implement-database-objects/'],['Implement programmability objects with SQL','https://learn.microsoft.com/en-us/training/modules/implement-programmability-objects/'],['Write advanced T-SQL code','https://learn.microsoft.com/en-us/training/modules/write-advanced-sql-code/'],['Implement SQL solutions by using AI-assisted tools','https://learn.microsoft.com/en-us/training/modules/design-implement-sql-solutions-ai-assisted-tools/']]},
-  {d:'D2',title:'Secure, optimize, and deploy database solutions',time:'7 hr 31 min · 4 modules',url:'https://learn.microsoft.com/en-us/training/paths/secure-optimize-deploy-database-solutions/',modules:[['Implement data security and compliance with SQL','https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/'],['Optimize database performance','https://learn.microsoft.com/en-us/training/modules/optimize-database-performance/'],['Implement CI/CD by using SQL Database Projects','https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/'],['Integrate SQL solutions with Azure services','https://learn.microsoft.com/en-us/training/modules/integrate-sql-solutions-azure-services/']]},
-  {d:'D3',title:'Implement AI capabilities in database solutions',time:'3 hr 40 min · 3 modules',url:'https://learn.microsoft.com/en-us/training/paths/implement-ai-capabilities-database-solutions/',modules:[['Design and implement models and embeddings with SQL','https://learn.microsoft.com/en-us/training/modules/design-implement-models-embeddings-with-sql/'],['Design and implement intelligent search with SQL','https://learn.microsoft.com/en-us/training/modules/design-implement-intelligent-search-with-sql/'],['Design and implement RAG with SQL','https://learn.microsoft.com/en-us/training/modules/design-implement-rag-with-sql/']]}
- ];
- const videos=[
-  {label:'SQL Server tutorial for beginners',by:'Kevin Stratvert · SQL Server focused',note:'3M+ views when checked · beginner-friendly walkthrough',url:'https://www.youtube.com/watch?v=h0nxCDiD-zg',tag:'Start here'},
-  {label:'SQL Tutorial — Full Database Course for Beginners',by:'freeCodeCamp.org',note:'One of the most-watched SQL introductions; examples use a different SQL flavor, so use it for concepts and compare syntax with T-SQL docs.',url:'https://www.youtube.com/watch?v=HXV3zeQKqGY',tag:'Popular · general SQL'},
-  {label:'Programming Databases with T-SQL for Beginners',by:'Microsoft Learn video series',note:'Seven-part official introduction to querying and changing data with T-SQL.',url:'https://learn.microsoft.com/en-us/shows/programming-databases-with-t-sql-for-beginners/',tag:'Official · T-SQL'},
-  {label:'Build Gen AI applications with LangChain and SQL',by:'Microsoft Data Exposed',note:'Demonstrates embeddings and RAG patterns with SQL.',url:'https://www.youtube.com/watch?v=XQrOujLheCk',tag:'AI · SQL'},
-  {label:'SQL Server 2025: the AI-ready enterprise database',by:'Microsoft Azure Friday',note:'Overview of SQL Server 2025 capabilities, including vector search.',url:'https://www.youtube.com/watch?v=EK-17ESDPzg',tag:'AI · platform overview'},
-  {label:'SQL Server tutorial for beginners',by:'kudvenkat · 150-video playlist',note:'A long-running SQL Server and T-SQL series covering fundamentals through procedures, functions, triggers and performance. Some tooling/screens are older; use Microsoft Learn for current version-specific features.',url:'https://www.youtube.com/playlist?list=PL08903FB7ACA1C2FB',tag:'Practice · T-SQL'}
- ];
- return <><div className="headerrow"><div><div className="eyebrow">A guided route · curated links</div><h1 className="title">Your learning library.</h1><p className="subtitle">Start with the foundations, then follow the official DP-800 paths. Video counts can change; links checked Oct 30, 2026.</p></div><a className="pill" href={guide} target="_blank" rel="noreferrer">Official exam skills ↗</a></div><section className="card" style={{marginBottom:17}}><div className="section-head"><div><div className="section-title">Before you start: the learning order</div><div className="plan-meta">New to SQL? Follow this order rather than jumping into advanced topics.</div></div></div><div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(185px,1fr))'}}>{[['01','Database basics','Tables, rows, columns, keys and relationships'],['02','Query basics','SELECT, WHERE, sorting, NULL and joins'],['03','Build confidence','Aggregates, types, constraints and transactions'],['04','DP-800 skills','Advanced T-SQL, security, delivery and AI']].map(x=><div key={x[0]} style={{padding:'12px',background:'var(--paper)',borderRadius:9}}><div className="eyebrow">STEP {x[0]}</div><div className="plan-title" style={{margin:'5px 0'}}>{x[1]}</div><div className="plan-meta">{x[2]}</div></div>)}</div><div style={{marginTop:15}}><button className="btn btn-primary" onClick={onStart}>Start beginner notes →</button></div></section><section className="card" style={{marginBottom:20,background:"var(--mint)"}}><div className="eyebrow">Official Microsoft assessment</div><h2 className="section-title" style={{fontSize:17,margin:"8px 0"}}>Try Microsoft DP-800 practice assessment</h2><p className="plan-meta">Microsoft study guide links to an assessment in AI Skills Navigator. It is separate from this community-authored practice bank and aligns more closely with the exam experience.</p><a className="btn btn-primary" href="https://aka.ms/DP800-PA" target="_blank" rel="noreferrer" style={{display:"inline-block",marginTop:12}}>Open official practice assessment ↗</a></section><div className="headerrow" style={{marginTop:26,marginBottom:14}}><div><div className="eyebrow">Official Microsoft Learn</div><h2 className="section-title" style={{fontSize:19,marginTop:6}}>Paths and their modules</h2></div></div>{paths.map(p=><section className="card" key={p.d} style={{marginBottom:12}}><div className="section-head"><div><span className="pill">{p.d}</span><span className="section-title" style={{marginLeft:10}}>{p.title}</span><div className="plan-meta" style={{marginLeft:48}}>{p.time}</div></div><a className="textlink" href={p.url} target="_blank" rel="noreferrer">Open path ↗</a></div><div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(235px,1fr))'}}>{p.modules.map(([name,url],i)=><a key={url} href={url} target="_blank" rel="noreferrer" className="domain-toggle" style={{padding:12}}><span className="domain-letter" style={{width:28,height:28,fontSize:11}}>{i+1}</span><span className="domain-text"><strong>{name}</strong><small>Microsoft Learn module · units, exercises and knowledge check</small></span><span style={{color:'var(--teal)'}}>↗</span></a>)}</div></section>)}<section className="card" style={{marginTop:22}}><div className="eyebrow">Watch and learn</div><h2 className="section-title" style={{fontSize:19,margin:'6px 0 4px'}}>Recommended videos</h2><p className="subtitle" style={{fontSize:12,marginBottom:14}}>A mix of popular beginner explainers and official Microsoft material. Use the T-SQL-focused resources for syntax; general SQL courses may use another product’s dialect.</p><div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))'}}>{videos.map(v=><a key={v.label} href={v.url} target="_blank" rel="noreferrer" className="card" style={{padding:15,background:'var(--paper)'}}><div className="section-head" style={{marginBottom:7}}><span className="pill">{v.tag}</span><span style={{color:'var(--teal)'}}>↗</span></div><div className="plan-title">{v.label}</div><div className="plan-meta">{v.by}</div><p className="plan-meta" style={{lineHeight:1.55}}>{v.note}</p></a>)}</div></section><p className="footer">External links open Microsoft Learn or YouTube. Video popularity and availability can change; verify the date and SQL dialect while watching.</p></>;
+  return count;
+}
+function percent(studyPlan: StudyDay[], done: string[], d: string) {
+  const days = studyPlan.filter((x) => x.domain === d);
+  return days.length ? Math.round((days.filter((x) => done.includes(String(x.day))).length / days.length) * 100) : 0;
+}
+function skillProgress(understood: string[], domain: Domain) {
+  const skills = domain.groups.flatMap((g) => g.skills);
+  return skills.length ? Math.round((skills.filter((skill) => understood.includes(skill)).length / skills.length) * 100) : 0;
+}
+function shuffled<T>(items: T[]) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+function selectMockQuestions(bank: Question[], domainMix: [number, number, number]) {
+  return shuffled(['D1', 'D2', 'D3'].flatMap((domain, i) => shuffled(bank.filter((q) => q.domain === domain)).slice(0, domainMix[i])));
+}
+function findRelatedPractice(topic: string, domains: Domain[], studyPlan: StudyDay[], questions: Question[]) {
+  if (!questions.length) return null;
+  const normalized = topic.toLowerCase();
+  const domain =
+    domains.find((d) => d.groups.some((g) => g.skills.includes(topic)))?.id ??
+    studyPlan.find((p) => p.topics.includes(topic))?.domain;
+  const stop = new Set(['with', 'from', 'using', 'implement', 'configure', 'design', 'choose', 'create', 'and', 'the', 'for', 'data', 'database', 'solutions', 'search', 'skills']);
+  const terms = normalized.split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !stop.has(w));
+  const ranked = questions
+    .filter((q) => !domain || q.domain === domain)
+    .map((q) => {
+      const title = q.topic.toLowerCase();
+      const body = `${q.question} ${q.explanation}`.toLowerCase();
+      const score = terms.reduce((n, w) => n + (title.includes(w) ? 4 : 0) + (body.includes(w) ? 1 : 0), 0);
+      return { q, score };
+    })
+    .sort((a, b) => b.score - a.score);
+  return ranked[0]?.score ? ranked[0].q : null;
 }
 
-function NotesPage({topic,setTopic,search,setSearch,understood,toggle,bookmarked,setSaved,onQuiz,onOpenLab}:any){
- const hasRelationalLab=/tables, data types|relational design|keys and constraints|primary key|foreign key|constraints/i.test(topic);
- const all=Array.from(new Set([...planTitles.flatMap(d=>d[1] as string[]),...domains.flatMap(d=>d.groups.flatMap(g=>g.skills)), 'Tables, data types and indexes','Database constraints','Stored procedures','RLS','Query Store','Vector search','Hybrid search','RAG']));
- const filtered=all.filter(t=>t.toLowerCase().includes(search.toLowerCase()));
- const baseLesson=lessonCatalog.find(l=>l.match.test(topic));
- const relatedQuestion=findRelatedPractice(topic);
- const focused=skillGuides[topic];
- const lesson:Lesson|undefined=focused?{key:topic,match:/^$/,title:topic,level:'Dedicated lesson · beginner to professional · DP-800 measured skill',overview:focused.overview,why:focused.why,code:focused.code,explain:focused.explain,trap:focused.trap,scenario:focused.scenario,cheat:[`Requirement: ${focused.overview}`,`Design choice: ${focused.why}`,`Example: ${focused.explain}`,`Production check: ${focused.trap}`],compare:[['When to use',focused.overview,focused.why],['Before production',focused.explain,focused.trap]],doc:relatedQuestion?[relatedQuestion.docsUrl]:baseLesson?.doc??['https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/dp-800'],selfCheck:{prompt:focused.scenario,answer:`Expected reasoning: ${focused.explain} Production caution: ${focused.trap}`}}:baseLesson;
- const docs=lesson?.doc??(topic.toLowerCase().includes('json')?['https://learn.microsoft.com/sql/relational-databases/json/json-data-sql-server']:topic.toLowerCase().includes('query')||topic.toLowerCase().includes('performance')?['https://learn.microsoft.com/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store']:['https://learn.microsoft.com/sql/']);
- const isVector=/vector|embedding|semantic search|hybrid|rag/i.test(topic),isSec=/security|row-level|rls|mask|encrypt|identity/i.test(topic),isQuery=/query|window|cte|performance/i.test(topic);
- const fallbackCode=isVector?`-- Exact nearest-neighbor ranking (platform support varies)
+function loadSavedForCert(cert: CertConfig): SavedProgress {
+  let initial: SavedProgress = { ...fresh };
+  try {
+    const raw = localStorage.getItem(cert.meta.storageKey);
+    if (raw) initial = { ...fresh, ...JSON.parse(raw) };
+  } catch {}
+  const today = localISODate();
+  if (!initial.examDate || initial.examDate <= today) initial.examDate = addDays(today, 30);
+  if (!Object.keys(initial.planDates ?? {}).length) initial.planDates = schedulePlan(cert.studyPlan, initial.examDate, today);
+  return initial;
+}
+
+function computeDomainReadiness(domains: Domain[], studyPlan: StudyDay[], saved: SavedProgress) {
+  const history = saved.scoreHistory ?? [];
+  return domains.map((d) => {
+    let correct = 0;
+    let total = 0;
+    history.forEach((h) => {
+      const b = h.domainBreakdown?.[d.id];
+      if (b) {
+        correct += b.correct;
+        total += b.total;
+      }
+    });
+    return {
+      id: d.id,
+      title: d.title,
+      planPct: percent(studyPlan, saved.done, d.id),
+      skillPct: skillProgress(saved.understood, d),
+      accuracyPct: total ? Math.round((correct / total) * 100) : null,
+      correct,
+      total,
+    };
+  });
+}
+
+function buildHubSummary(id: CertId, savedOverride?: SavedProgress): HubCertSummary {
+  const c = CERTS[id];
+  const saved = savedOverride ?? loadSavedForCert(c);
+  const allSkills = c.domains.flatMap((d) => d.groups.flatMap((g) => g.skills));
+  const totalSkills = allSkills.length;
+  const understoodCount = allSkills.filter((s) => saved.understood.includes(s)).length;
+  return {
+    id,
+    meta: c.meta,
+    domains: c.domains,
+    studyPlan: c.studyPlan,
+    questionCount: c.questions.length,
+    totalSkills,
+    understoodCount,
+    saved,
+    labTotalCount: id === 'dp800' ? totalSkills : c.studyPlan.length,
+  };
+}
+
+export default function SprintApp() {
+  const [viewMode, setViewMode] = useState<'hub' | 'workspace'>('hub');
+  const [certId, setCertId] = useState<CertId>('dp700');
+  const cert = CERTS[certId];
+  const { meta, domains, studyPlan, questions } = cert;
+
+  const [page, setPage] = useState<NavPage>('Overview');
+  const [saved, setSaved] = useState<SavedProgress>(fresh);
+  const [allSummaries, setAllSummaries] = useState<Record<CertId, HubCertSummary>>(() => ({
+    dp700: buildHubSummary('dp700', fresh),
+    dp800: buildHubSummary('dp800', fresh),
+  }));
+  const [loadedKey, setLoadedKey] = useState<string>('');
+  const [toast, setToast] = useState('');
+  const [search, setSearch] = useState('');
+  const [planFilter, setPlanFilter] = useState<'ALL' | 'D1' | 'D2' | 'D3'>('ALL');
+  const [openDomains, setOpenDomains] = useState<string[]>(['D1']);
+  const [topic, setTopic] = useState(dp700Meta.defaultTopic);
+  const [practiceTopic, setPracticeTopic] = useState('');
+  const [qIndex, setQIndex] = useState(0);
+  const [choice, setChoice] = useState<number | null>(null);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [sessionScore, setSessionScore] = useState(0);
+  const [dailyAnswered, setDailyAnswered] = useState<{ q: Question; picked: number }[]>([]);
+  const [quizComplete, setQuizComplete] = useState(false);
+  const [dailySession, setDailySession] = useState(0);
+  const [dark, setDark] = useState(false);
+  const [darkReady, setDarkReady] = useState(false);
+  const [rebalance, setRebalance] = useState(false);
+  const [mockActive, setMockActive] = useState(false);
+  const [mockSession, setMockSession] = useState(0);
+  const [importError, setImportError] = useState('');
+
+  useEffect(() => {
+    let initialCert: CertId = 'dp700';
+    let initialMode: 'hub' | 'workspace' = 'hub';
+    try {
+      const paramCert = new URLSearchParams(window.location.search).get('cert');
+      const storedCert = localStorage.getItem(ACTIVE_CERT_KEY);
+      if (paramCert === 'dp700' || paramCert === 'dp800') {
+        initialCert = paramCert;
+        initialMode = 'workspace';
+      } else if (storedCert === 'dp700' || storedCert === 'dp800') {
+        initialCert = storedCert;
+      }
+    } catch {}
+
+    const activeCert = CERTS[initialCert];
+    const dp700Loaded = loadSavedForCert(CERTS.dp700);
+    const dp800Loaded = loadSavedForCert(CERTS.dp800);
+
+    setCertId(initialCert);
+    setViewMode(initialMode);
+    setTopic(activeCert.meta.defaultTopic);
+    setSaved(initialCert === 'dp700' ? dp700Loaded : dp800Loaded);
+    setLoadedKey(activeCert.meta.storageKey);
+    setAllSummaries({
+      dp700: buildHubSummary('dp700', dp700Loaded),
+      dp800: buildHubSummary('dp800', dp800Loaded),
+    });
+
+    if ('serviceWorker' in navigator) {
+      if (process.env.NODE_ENV === 'production') navigator.serviceWorker.register('/sw.js').catch(() => {});
+      else
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+          .then(() => caches.keys())
+          .then((keys) => Promise.all(keys.filter((key) => key.startsWith('dp800-sprint-')).map((key) => caches.delete(key))))
+          .catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    setDark(localStorage.getItem('dp800-dark-mode') === 'true');
+    setDarkReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!darkReady) return;
+    localStorage.setItem('dp800-dark-mode', String(dark));
+    document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  }, [dark, darkReady]);
+
+  useEffect(() => {
+    if (loadedKey === meta.storageKey) {
+      localStorage.setItem(meta.storageKey, JSON.stringify(saved));
+      setAllSummaries((prev) => ({
+        ...prev,
+        [certId]: buildHubSummary(certId, saved),
+      }));
+    }
+  }, [saved, loadedKey, meta.storageKey, certId]);
+
+  useEffect(() => {
+    if (viewMode === 'hub') {
+      document.title = 'Meridian Data Academy — DP-700 & DP-800 Certification Prep';
+    } else {
+      document.title = `${meta.code} · Meridian Data Academy — ${meta.shortTitle}`;
+    }
+  }, [viewMode, meta.code, meta.shortTitle]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  function openCertificationWorkspace(targetId: CertId, targetPage: NavPage = 'Overview') {
+    const nextCert = CERTS[targetId];
+    const nextSaved = targetId === certId && loadedKey === nextCert.meta.storageKey ? saved : loadSavedForCert(nextCert);
+    try {
+      localStorage.setItem(ACTIVE_CERT_KEY, targetId);
+    } catch {}
+    setCertId(targetId);
+    setSaved(nextSaved);
+    setLoadedKey(nextCert.meta.storageKey);
+    setTopic(nextCert.meta.defaultTopic);
+    setPracticeTopic('');
+    setPlanFilter('ALL');
+    setOpenDomains(['D1']);
+    setSearch('');
+    setChoice(null);
+    setShowAnswer(false);
+    setQIndex(0);
+    setSessionScore(0);
+    setDailyAnswered([]);
+    setQuizComplete(false);
+    setMockActive(false);
+    setRebalance(false);
+    setImportError('');
+    setPage(targetPage);
+    setViewMode('workspace');
+    if (targetPage === 'Daily Quiz') setDailySession((x) => x + 1);
+  }
+
+  function switchCert(nextId: CertId) {
+    if (nextId === certId) return;
+    openCertificationWorkspace(nextId, page);
+    setToast(`Switched to ${CERTS[nextId].meta.code}`);
+  }
+
+  function returnToHub() {
+    setAllSummaries({
+      dp700: buildHubSummary('dp700', certId === 'dp700' ? saved : undefined),
+      dp800: buildHubSummary('dp800', certId === 'dp800' ? saved : undefined),
+    });
+    setMockActive(false);
+    setViewMode('hub');
+  }
+
+  const activePlan = studyPlan.map((d) => ({ ...d, date: saved.planDates?.[String(d.day)] ?? d.date, mins: Math.round(saved.hours * 60) }));
+  const today = localISODate();
+  const day =
+    activePlan.find((d) => d.date <= today && !saved.done.includes(String(d.day))) ??
+    activePlan.find((d) => d.date >= today && !saved.done.includes(String(d.day))) ??
+    activePlan.find((d) => !saved.done.includes(String(d.day))) ??
+    activePlan[activePlan.length - 1];
+  const mockQuestions = useMemo(() => selectMockQuestions(questions, meta.domainMix), [questions, meta.domainMix, mockSession]);
+  const dayDone = saved.done.includes(String(day.day));
+  const qList = useMemo(() => shuffled(questions.filter((q) => q.domain === day.domain)).slice(0, 5), [questions, day.domain, dailySession]);
+  const currentQ = qList.length ? qList[qIndex % qList.length] : null;
+  const totalSkills = domains.reduce((acc, d) => acc + d.groups.reduce((a, g) => a + g.skills.length, 0), 0);
+  const understoodCount = domains.flatMap((d) => d.groups.flatMap((g) => g.skills)).filter((s) => saved.understood.includes(s)).length;
+  const recent14Days = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
+  const activitySet = new Set(saved.activityDates ?? []);
+  const missedQuestions = questions.filter((q) => (saved.missedIds ?? []).includes(q.id));
+  const domainReadiness = useMemo(() => computeDomainReadiness(domains, studyPlan, saved), [domains, studyPlan, saved]);
+
+  function switchPage(p: NavPage) {
+    setPage(p);
+    setSearch('');
+    setChoice(null);
+    setShowAnswer(false);
+    setQIndex(0);
+    setSessionScore(0);
+    setDailyAnswered([]);
+    setQuizComplete(false);
+    setImportError('');
+    if (p === 'Daily Quiz') setDailySession((x) => x + 1);
+    if (p !== 'Mock Exam') setMockActive(false);
+  }
+
+  function recordActivity(s: SavedProgress): { activityDates: string[]; streak: number } {
+    const activityDates = [...new Set([...(s.activityDates ?? []), today])];
+    return { activityDates, streak: currentStreak(activityDates) };
+  }
+
+  function toggleDay(n: number) {
+    setSaved((s) => {
+      const exists = s.done.includes(String(n));
+      const activityDates = exists ? s.activityDates ?? [] : [...new Set([...(s.activityDates ?? []), today])];
+      return {
+        ...s,
+        done: exists ? s.done.filter((x) => x !== String(n)) : [...s.done, String(n)],
+        activityDates,
+        streak: currentStreak(activityDates),
+      };
+    });
+  }
+
+  function markUnderstood() {
+    const id = topic;
+    setSaved((s) => ({ ...s, understood: s.understood.includes(id) ? s.understood.filter((x) => x !== id) : [...s.understood, id] }));
+  }
+
+  function finishQuestion() {
+    if (choice === null || !currentQ) return;
+    setShowAnswer(true);
+    setDailyAnswered((prev) => [...prev, { q: currentQ, picked: choice }]);
+    if (choice === currentQ.answer) setSessionScore((x) => x + 1);
+  }
+
+  function nextQuestion() {
+    if (qIndex + 1 >= qList.length) {
+      const pct = Math.round((sessionScore / qList.length) * 100);
+      const entry: ScoreEntry = {
+        date: today,
+        mode: 'daily',
+        percent: pct,
+        correct: sessionScore,
+        total: qList.length,
+        domainBreakdown: { [day.domain]: { correct: sessionScore, total: qList.length } },
+      };
+      setSaved((s) => {
+        const missedSet = new Set(s.missedIds ?? []);
+        dailyAnswered.forEach(({ q, picked }) => {
+          if (picked === q.answer) missedSet.delete(q.id);
+          else missedSet.add(q.id);
+        });
+        return {
+          ...s,
+          ...recordActivity(s),
+          scores: [...s.scores, pct],
+          scoreHistory: [...(s.scoreHistory ?? []), entry],
+          missedIds: Array.from(missedSet),
+        };
+      });
+      setQuizComplete(true);
+      setToast(`Daily check complete · ${sessionScore}/${qList.length} correct`);
+      return;
+    }
+    setQIndex((x) => x + 1);
+    setChoice(null);
+    setShowAnswer(false);
+  }
+
+  function recordBankAnswer(q: Question, isCorrect: boolean) {
+    setSaved((s) => {
+      const missedSet = new Set(s.missedIds ?? []);
+      if (isCorrect) missedSet.delete(q.id);
+      else missedSet.add(q.id);
+      return {
+        ...s,
+        ...recordActivity(s),
+        missedIds: Array.from(missedSet),
+      };
+    });
+  }
+
+  function clearMissedId(id: string) {
+    setSaved((s) => ({ ...s, missedIds: (s.missedIds ?? []).filter((x) => x !== id) }));
+  }
+
+  function exportProgress() {
+    const blob = new Blob([JSON.stringify(saved, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${meta.id}-academy-progress.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function importProgress(file: File) {
+    setImportError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        if (!data || typeof data !== 'object' || !Array.isArray(data.done) || !Array.isArray(data.understood)) {
+          throw new Error('Missing required study plan or syllabus arrays.');
+        }
+        setSaved({ ...fresh, ...data });
+        setToast(`Imported ${meta.code} progress snapshot`);
+      } catch {
+        setImportError(`Unable to import "${file.name}". Please select a valid ${meta.code} JSON export created by this academy.`);
+      }
+    };
+    reader.onerror = () => {
+      setImportError(`Could not read "${file.name}" from disk.`);
+    };
+    reader.readAsText(file);
+  }
+
+  function clearProgress() {
+    const examDate = addDays(today, 30);
+    setSaved({ ...fresh, examDate, planDates: schedulePlan(studyPlan, examDate, today) });
+    setToast(`${meta.code} progress cleared`);
+  }
+
+  async function share() {
+    try {
+      if (navigator.share) await navigator.share({ title: `${meta.code} · Meridian Data Academy`, text: `Structured study workspace for ${meta.code}.`, url: location.href });
+      else {
+        await navigator.clipboard.writeText(location.href);
+        setToast('Workspace link copied to clipboard');
+      }
+    } catch {}
+  }
+
+  function rebalancePlan() {
+    const remaining = activePlan.filter((d) => !saved.done.includes(String(d.day)));
+    if (!remaining.length) {
+      setToast('All study sessions are complete');
+      return;
+    }
+    const nextDates = rescheduleRemaining(studyPlan, saved.examDate, today, saved.done, saved.planDates);
+    setSaved((s) => ({ ...s, planDates: nextDates }));
+    setRebalance(true);
+    setToast(`Rescheduled ${remaining.length} sessions before exam day`);
+  }
+
+  if (viewMode === 'hub') {
+    return (
+      <div className={dark ? 'dark' : ''}>
+        <CertificationHub summaries={allSummaries} dark={dark} onToggleDark={() => setDark((x) => !x)} onOpenCert={openCertificationWorkspace} />
+        {toast && (
+          <div role="status" className="toast">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const planCompletionPct = Math.round((saved.done.length / Math.max(1, activePlan.length)) * 100);
+  const filteredPlan = activePlan
+    .filter((d) => planFilter === 'ALL' || d.domain === planFilter)
+    .filter((d) => {
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      return d.title.toLowerCase().includes(q) || d.lab.toLowerCase().includes(q) || d.topics.some((t) => t.toLowerCase().includes(q));
+    });
+
+  const syllabusMatchesCount = domains.reduce((count, d) => {
+    const m = d.groups.reduce(
+      (gCount, g) => gCount + g.skills.filter((s) => !search.trim() || s.toLowerCase().includes(search.toLowerCase()) || g.name.toLowerCase().includes(search.toLowerCase())).length,
+      0,
+    );
+    return count + m;
+  }, 0);
+
+  return (
+    <div className={dark ? 'dark' : ''}>
+      <div className="shell">
+        <aside className="sidebar">
+          <div className="brand">
+            <div className="brand-mark">
+              <img src="/microsoft-certified-associate-badge.svg" alt="Microsoft Certified Associate badge" />
+            </div>
+            <div>
+              <div className="brand-title">Meridian Data</div>
+              <div className="brand-sub">{meta.code} Workspace</div>
+            </div>
+          </div>
+
+          <button type="button" className="sidebar-hub-btn" onClick={returnToHub}>
+            <span>← All Certifications</span>
+            <span className="tabular">Hub</span>
+          </button>
+
+          <div className="sidebar-cert" role="group" aria-label="Select certification">
+            {CERT_IDS.map((id) => (
+              <button key={id} type="button" className={`cert-btn ${certId === id ? 'active' : ''}`} onClick={() => switchCert(id)}>
+                {CERTS[id].meta.code}
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <div className="nav-label">Curriculum Workspace</div>
+            <nav className="nav-list">
+              {nav.map((n) => (
+                <button key={n.name} className={`nav-item ${page === n.name ? 'active' : ''}`} onClick={() => switchPage(n.name)}>
+                  <span className="nav-icon" aria-hidden="true">
+                    {n.icon}
+                  </span>
+                  {n.name}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          <div className="sidebar-bottom">
+            {meta.code} · {totalSkills} skills · {questions.length} questions
+            <br />
+            Outline checked {meta.syllabusCheckedDate}
+          </div>
+        </aside>
+
+        <main className="main">
+          <header className="topbar">
+            <div className="crumb">
+              <button type="button" className="crumb-btn" onClick={returnToHub}>
+                Certification Hub
+              </button>
+              <span aria-hidden="true">/</span>
+              <span>{meta.code}</span>
+              <span aria-hidden="true">/</span>
+              <strong>{page}</strong>
+            </div>
+            <div className="topright">
+              <div className="mobile-cert-switch" role="group" aria-label="Switch exam track">
+                {CERT_IDS.map((id) => (
+                  <button key={id} type="button" className={`cert-btn ${certId === id ? 'active' : ''}`} onClick={() => switchCert(id)}>
+                    {CERTS[id].meta.code}
+                  </button>
+                ))}
+              </div>
+              <span className="tabular">Exam {displayDate(saved.examDate)}</span>
+              <button className="iconbutton" title="Toggle color theme" aria-label="Toggle color theme" onClick={() => setDark((x) => !x)}>
+                {dark ? '☼' : '◐'}
+              </button>
+            </div>
+          </header>
+
+          <div className="active-exam-banner">
+            <div>
+              <strong>{meta.code}</strong> · {meta.title} <span aria-hidden="true">—</span> {meta.examTitle}
+            </div>
+            <div className="meta-line">
+              <span>Plan {planCompletionPct}%</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {understoodCount}/{totalSkills} skills
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Pass {meta.passingScore}/1000</span>
+            </div>
+          </div>
+
+          <div className="content">
+            {page === 'Overview' && (
+              <>
+                <div className="headerrow">
+                  <div>
+                    <div className="eyebrow">{day.date < today ? 'Catch up on your next unfinished session' : 'Next scheduled session'}</div>
+                    <h1 className="title">
+                      {meta.code}: {day.title}
+                    </h1>
+                    <div className="meta-line">
+                      <span>{displayDate(day.date)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Day {day.day} of {activePlan.length}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{Math.max(0, daysBetween(today, saved.examDate))} days to exam</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{saved.hours}h planned</span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        setTopic(day.topics[0]);
+                        switchPage('Notes');
+                      }}
+                    >
+                      Open today’s notes →
+                    </button>
+                    <button className="btn btn-secondary" onClick={() => switchPage('Daily Quiz')}>
+                      Daily quiz
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid stats">
+                  {[
+                    { l: 'Study plan', v: `${planCompletionPct}%`, n: `${saved.done.length} of ${activePlan.length} sessions` },
+                    { l: 'Skills understood', v: `${understoodCount}/${totalSkills}`, n: `${Math.round((understoodCount / Math.max(1, totalSkills)) * 100)}% syllabus confidence` },
+                    {
+                      l: 'Practice average',
+                      v: saved.scores.length ? `${Math.round(saved.scores.reduce((a, b) => a + b, 0) / saved.scores.length)}%` : '—',
+                      n: saved.scores.length ? `${saved.scores.length} quizzes & mocks` : 'No attempts recorded yet',
+                    },
+                    { l: 'Study streak', v: `${saved.streak} days`, n: `${missedQuestions.length} missed items queued` },
+                  ].map((x) => (
+                    <div className="card" key={x.l}>
+                      <div className="stat-label">{x.l}</div>
+                      <div className="stat-value">{x.v}</div>
+                      <div className="stat-note">{x.n}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid dash-grid">
+                  <section className="card">
+                    <div className="section-head">
+                      <h2 className="section-title">Today’s session checklist</h2>
+                      <button className="textlink" onClick={() => switchPage('Study Plan')}>
+                        Full 30-day plan →
+                      </button>
+                    </div>
+                    <div className="plan-item">
+                      <button aria-label="Mark today's session complete" className={`plan-check ${dayDone ? 'done' : ''}`} onClick={() => toggleDay(day.day)}>
+                        {dayDone ? '✓' : ''}
+                      </button>
+                      <div className="plan-copy">
+                        <div className="plan-title">{day.title}</div>
+                        <div className="plan-meta">
+                          Session {day.day} · {day.domain} · {displayDate(day.date)}
+                        </div>
+                      </div>
+                      <span className="time">{(day.mins / 60).toFixed(1)}h</span>
+                    </div>
+                    {day.topics.map((x, i) => (
+                      <div className="plan-item" key={i}>
+                        <button
+                          aria-label={`Mark ${x} understood`}
+                          className={`plan-check ${saved.understood.includes(x) ? 'done' : ''}`}
+                          onClick={() =>
+                            setSaved((s) => ({
+                              ...s,
+                              understood: s.understood.includes(x) ? s.understood.filter((k) => k !== x) : [...s.understood, x],
+                            }))
+                          }
+                        >
+                          {saved.understood.includes(x) ? '✓' : ''}
+                        </button>
+                        <div className="plan-copy">
+                          <div className="plan-title">{x}</div>
+                          <div className="plan-meta">Measured syllabus topic</div>
+                        </div>
+                        <button
+                          className="textlink"
+                          onClick={() => {
+                            setTopic(x);
+                            switchPage('Notes');
+                          }}
+                        >
+                          Notes →
+                        </button>
+                      </div>
+                    ))}
+                    <div className="callout-surface">
+                      <strong>Applied lab:</strong> {day.lab}
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      <button className="btn btn-secondary" onClick={() => switchPage('Labs & Projects')}>
+                        Open Labs & Projects
+                      </button>
+                      <button className="btn btn-secondary" onClick={() => switchPage('Question Bank')}>
+                        Browse {questions.length} questions
+                      </button>
+                    </div>
+                  </section>
+
+                  <div className="grid" style={{ alignContent: 'start' }}>
+                    <section className="card">
+                      <div className="section-head">
+                        <h2 className="section-title">Domain readiness</h2>
+                        <button className="textlink" onClick={() => switchPage('Progress & Analytics')}>
+                          Analytics →
+                        </button>
+                      </div>
+                      <DomainReadinessChart items={domainReadiness} />
+                      <div style={{ marginTop: 18, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+                        <div className="stat-label">14-day study consistency ({saved.streak} day streak)</div>
+                        <div className="calendar-strip">
+                          {recent14Days.map((d) => (
+                            <div className="cal-day" key={d} title={d}>
+                              <div>{d.slice(8)}</div>
+                              <div className={`cal-dot ${activitySet.has(d) ? 'on' : ''}`} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="card">
+                      <div className="section-head">
+                        <h2 className="section-title">Exam readiness tools</h2>
+                      </div>
+                      <p className="subtitle" style={{ fontSize: 13, marginBottom: 14 }}>
+                        {missedQuestions.length > 0
+                          ? `${missedQuestions.length} missed question${missedQuestions.length === 1 ? '' : 's'} queued for review.`
+                          : `Practice with ${questions.length} ${meta.code} scenario questions or launch a ${meta.mockDurationMinutes}-minute mock exam.`}
+                      </p>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button className="btn btn-secondary" onClick={() => switchPage('Mock Exam')}>
+                          Mock Exam ({meta.mockQuestionCount} Qs)
+                        </button>
+                        <button className="btn btn-secondary" onClick={share}>
+                          Share plan
+                        </button>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {page === 'Study Plan' && (
+              <>
+                <div className="headerrow">
+                  <div>
+                    <div className="eyebrow">
+                      {activePlan.length} sessions · {displayDate(activePlan[0].date)} — {displayDate(activePlan[activePlan.length - 1].date)}
+                    </div>
+                    <h1 className="title">{meta.code} Study Plan</h1>
+                    <p className="subtitle">A balanced 30-session route across all three {meta.code} domains, scaled to {saved.hours}h per session.</p>
+                  </div>
+                  <button className="btn btn-secondary" onClick={rebalancePlan}>
+                    Rebalance remaining
+                  </button>
+                </div>
+
+                <div className="toolbar">
+                  <input className="search" placeholder="Filter sessions by topic or lab…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                  <div className="segmented" role="group" aria-label="Filter sessions by domain">
+                    {(['ALL', 'D1', 'D2', 'D3'] as const).map((d) => (
+                      <button key={d} className={`seg-btn ${planFilter === d ? 'active' : ''}`} onClick={() => setPlanFilter(d)}>
+                        {d === 'ALL' ? 'All domains' : d}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="time" style={{ marginLeft: 'auto' }}>
+                    {saved.done.length} of {activePlan.length} complete
+                  </span>
+                </div>
+
+                {rebalance && (
+                  <div className="callout-surface accent">
+                    Remaining unfinished sessions have been redistributed between today and {displayDate(saved.examDate)}.
+                  </div>
+                )}
+
+                {filteredPlan.length === 0 ? (
+                  <div className="card empty">
+                    <h2 className="empty-title">No sessions match your filter</h2>
+                    <p className="subtitle" style={{ margin: '0 auto 14px' }}>
+                      Adjust your search term or domain selection to inspect the full 30-day curriculum.
+                    </p>
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        setSearch('');
+                        setPlanFilter('ALL');
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid" style={{ gap: 10 }}>
+                    {filteredPlan.map((d) => (
+                      <div className="card" key={d.day} style={{ padding: '14px 18px', display: 'flex', gap: 14, alignItems: 'center' }}>
+                        <button
+                          aria-label={`Mark Day ${d.day} complete`}
+                          className={`plan-check ${saved.done.includes(String(d.day)) ? 'done' : ''}`}
+                          onClick={() => toggleDay(d.day)}
+                        >
+                          {saved.done.includes(String(d.day)) ? '✓' : ''}
+                        </button>
+                        <div style={{ width: 44, color: 'var(--text-muted)', fontSize: 11 }} className="tabular">
+                          DAY
+                          <br />
+                          <strong style={{ fontSize: 17, color: 'var(--text)' }}>{String(d.day).padStart(2, '0')}</strong>
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="plan-title">{d.title}</div>
+                          <div className="plan-meta tabular">
+                            {displayDate(d.date)} · {d.domain} · {(d.mins / 60).toFixed(1)}h · Lab: {d.lab}
+                          </div>
+                          <div className="plan-meta">{d.topics.join(' · ')}</div>
+                        </div>
+                        <button
+                          className="textlink"
+                          onClick={() => {
+                            setTopic(d.topics[0]);
+                            switchPage('Notes');
+                          }}
+                        >
+                          Study →
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="footer">Exam target: {displayDate(saved.examDate)}. Adjust your exam date and daily hours in Progress & Analytics.</div>
+              </>
+            )}
+
+            {page === 'Syllabus' && (
+              <>
+                <div className="headerrow">
+                  <div>
+                    <div className="eyebrow">Skills measured · {meta.code}</div>
+                    <h1 className="title">{meta.title} Syllabus</h1>
+                    <p className="subtitle">
+                      {totalSkills} focused study topics verified on {meta.syllabusCheckedDate}. Click any skill to open its dedicated note.
+                    </p>
+                  </div>
+                  <a className="btn btn-secondary" href={meta.studyGuideUrl} target="_blank" rel="noreferrer">
+                    Official study guide ↗
+                  </a>
+                </div>
+
+                <div className="toolbar">
+                  <input className="search" placeholder="Search syllabus skills…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                  <span className="time" style={{ marginLeft: 'auto' }}>
+                    {understoodCount} of {totalSkills} skills understood
+                  </span>
+                </div>
+
+                {syllabusMatchesCount === 0 ? (
+                  <div className="card empty">
+                    <h2 className="empty-title">No syllabus objectives match “{search}”</h2>
+                    <p className="subtitle" style={{ margin: '0 auto 14px' }}>
+                      Try a broader keyword such as Lakehouse, KQL, index, security, or RAG.
+                    </p>
+                    <button className="btn btn-secondary" onClick={() => setSearch('')}>
+                      Reset search
+                    </button>
+                  </div>
+                ) : (
+                  domains.map((d) => {
+                    const matchingGroups = d.groups
+                      .map((g) => ({
+                        ...g,
+                        skills: g.skills.filter((s) => !search.trim() || s.toLowerCase().includes(search.toLowerCase()) || g.name.toLowerCase().includes(search.toLowerCase())),
+                      }))
+                      .filter((g) => g.skills.length > 0);
+                    if (!matchingGroups.length) return null;
+                    const isOpen = Boolean(search.trim()) || openDomains.includes(d.id);
+                    return (
+                      <div key={d.id} className="syllabus-domain">
+                        <button
+                          className="domain-toggle"
+                          onClick={() => setOpenDomains((x) => (x.includes(d.id) ? x.filter((k) => k !== d.id) : [...x, d.id]))}
+                        >
+                          <span className="domain-letter">{d.id}</span>
+                          <span className="domain-text">
+                            <strong>{d.title}</strong>
+                            <small>
+                              {d.groups.reduce((a, g) => a + g.skills.length, 0)} skills · {d.weight} of exam
+                            </small>
+                          </span>
+                          <span style={{ width: 118 }}>
+                            <span className="domain-pct">{skillProgress(saved.understood, d)}% understood</span>
+                            <div className="progress-track" style={{ marginTop: 6 }}>
+                              <div className="progress-fill" style={{ width: `${skillProgress(saved.understood, d)}%` }} />
+                            </div>
+                          </span>
+                          <span style={{ fontSize: 18, color: 'var(--text-muted)' }}>{isOpen ? '−' : '+'}</span>
+                        </button>
+                        {isOpen && (
+                          <div className="skills">
+                            {matchingGroups.map((g) => (
+                              <div className="skill-group" key={g.name}>
+                                <strong>{g.name}</strong>
+                                <div className="skill-list">
+                                  {g.skills.map((s) => (
+                                    <button
+                                      key={s}
+                                      type="button"
+                                      className={`skill-chip ${saved.understood.includes(s) ? 'understood' : ''}`}
+                                      onClick={() => {
+                                        setTopic(s);
+                                        switchPage('Notes');
+                                      }}
+                                    >
+                                      {s} <span aria-hidden="true">{saved.understood.includes(s) ? '✓' : '→'}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+                <p className="footer">{meta.storageNote}</p>
+              </>
+            )}
+
+            {page === 'Notes' && (
+              <NotesPage
+                cert={cert}
+                topic={topic}
+                setTopic={setTopic}
+                search={search}
+                setSearch={setSearch}
+                understood={saved.understood}
+                toggle={markUnderstood}
+                bookmarked={saved.bookmarked}
+                setSaved={setSaved}
+                onQuiz={() => switchPage('Daily Quiz')}
+                onOpenLab={(t: string) => {
+                  setPracticeTopic(t);
+                  switchPage('Labs & Projects');
+                }}
+              />
+            )}
+
+            {page === 'Labs & Projects' &&
+              (certId === 'dp800' ? (
+                <LabsPage
+                  syllabus={domains.map(({ id, title, groups }) => ({ id, title, groups }))}
+                  initialTopic={practiceTopic}
+                  onOpenNotes={(t) => {
+                    setTopic(t);
+                    switchPage('Notes');
+                  }}
+                  onOpenQuiz={() => switchPage('Daily Quiz')}
+                />
+              ) : (
+                <DP700LabsView
+                  studyPlan={studyPlan}
+                  modules={cert.modules ?? []}
+                  done={saved.done}
+                  toggleDay={toggleDay}
+                  onOpenNotes={(t) => {
+                    setTopic(t);
+                    switchPage('Notes');
+                  }}
+                  onOpenResources={() => switchPage('Resources')}
+                />
+              ))}
+
+            {page === 'Question Bank' && (
+              <QuestionBankView
+                cert={cert}
+                missedIds={saved.missedIds ?? []}
+                bookmarked={saved.bookmarked}
+                onAnswer={recordBankAnswer}
+                onOpenNotes={(t) => {
+                  setTopic(t);
+                  switchPage('Notes');
+                }}
+              />
+            )}
+
+            {page === 'Daily Quiz' &&
+              (!questions.length || !currentQ ? (
+                <section className="card empty">
+                  <div className="eyebrow">Practice · {meta.code}</div>
+                  <h1 className="title">Practice check for {meta.code}</h1>
+                  <p className="subtitle" style={{ margin: '0 auto 18px' }}>
+                    No questions matched this domain yet. Open the official practice assessment or review today’s study notes.
+                  </p>
+                  <a className="btn btn-primary" href={meta.practiceAssessmentUrl} target="_blank" rel="noreferrer">
+                    Open official {meta.code} Practice Assessment ↗
+                  </a>
+                </section>
+              ) : quizComplete ? (
+                <section className="card">
+                  <div className="eyebrow">Daily check complete · {day.domain}</div>
+                  <h1 className="title">
+                    {sessionScore} of {qList.length} correct.
+                  </h1>
+                  <p className="subtitle">Your result is saved in Progress & Analytics, and any missed items are queued for review.</p>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        setQuizComplete(false);
+                        setDailySession((x) => x + 1);
+                        setSessionScore(0);
+                        setDailyAnswered([]);
+                        setQIndex(0);
+                        setChoice(null);
+                        setShowAnswer(false);
+                      }}
+                    >
+                      Try five new questions
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        setTopic(day.topics[0]);
+                        switchPage('Notes');
+                      }}
+                    >
+                      Review today’s notes
+                    </button>
+                  </div>
+                </section>
+              ) : (
+                <QuizPage
+                  title="Daily knowledge check"
+                  subtitle={`Five randomized ${meta.code} questions from ${day.domain}. Pick an answer, then review the reasoning.`}
+                  qList={qList}
+                  qIndex={qIndex}
+                  choice={choice}
+                  setChoice={setChoice}
+                  showAnswer={showAnswer}
+                  finish={finishQuestion}
+                  next={nextQuestion}
+                  currentQ={currentQ}
+                  score={sessionScore}
+                  total={qList.length}
+                  reset={() => {
+                    setQIndex(0);
+                    setChoice(null);
+                    setShowAnswer(false);
+                    setSessionScore(0);
+                    setDailyAnswered([]);
+                    setQuizComplete(false);
+                    setDailySession((x) => x + 1);
+                  }}
+                />
+              ))}
+
+            {page === 'Mock Exam' &&
+              (mockActive ? (
+                <MockExamPage
+                  key={`${certId}-${mockSession}`}
+                  domains={domains}
+                  durationMinutes={meta.mockDurationMinutes}
+                  questions={mockQuestions}
+                  onFinish={(result) => {
+                    const entry: ScoreEntry = {
+                      date: today,
+                      mode: 'mock',
+                      percent: result.percent,
+                      correct: result.correct,
+                      total: result.total,
+                      domainBreakdown: result.byDomain,
+                    };
+                    setSaved((s) => {
+                      const missedSet = new Set(s.missedIds ?? []);
+                      result.answeredIds.forEach((id) => missedSet.delete(id));
+                      result.missed.forEach((q) => missedSet.add(q.id));
+                      return {
+                        ...s,
+                        ...recordActivity(s),
+                        scores: [...s.scores, result.percent],
+                        scoreHistory: [...(s.scoreHistory ?? []), entry],
+                        missedIds: Array.from(missedSet),
+                      };
+                    });
+                  }}
+                  onRestart={() => setMockSession((x) => x + 1)}
+                  onReviewTopic={(value: string) => {
+                    setTopic(value);
+                    switchPage('Notes');
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="headerrow">
+                    <div>
+                      <div className="eyebrow">{meta.code} Timed Simulation · Original Practice Bank</div>
+                      <h1 className="title">Mock Exam</h1>
+                      <p className="subtitle">
+                        {meta.mockQuestionCount} weighted questions across {meta.mockDurationMinutes} minutes. Passing score target: {meta.passingScore} / 1000.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="card" style={{ maxWidth: 760 }}>
+                    <div className="section-head">
+                      <h2 className="section-title">Timed simulation · {meta.mockDurationMinutes} minutes</h2>
+                      <span className="time">
+                        {meta.mockQuestionCount} of {questions.length} questions
+                      </span>
+                    </div>
+                    <p className="subtitle" style={{ fontSize: 13 }}>
+                      Draws {meta.domainMix.join(' / ')} items across D1 / D2 / D3. Flag uncertain questions, jump freely across the question map, and review domain-by-domain results after submitting.
+                    </p>
+                    <div className="grid stats" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))', marginTop: 18 }}>
+                      {domains.map((d, i) => (
+                        <div key={d.id}>
+                          <div className="stat-label">
+                            {d.id} · {d.weight}
+                          </div>
+                          <div className="stat-value" style={{ fontSize: 18 }}>
+                            {meta.domainMix[i]} / {questions.filter((q) => q.domain === d.id).length}
+                          </div>
+                          <div className="stat-note">drawn from bank</div>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          setMockActive(true);
+                          setMockSession((x) => x + 1);
+                        }}
+                      >
+                        Start {meta.mockDurationMinutes}-minute simulation →
+                      </button>
+                      <a href={meta.examPageUrl} target="_blank" rel="noreferrer" className="textlink">
+                        Official {meta.code} exam page ↗
+                      </a>
+                    </div>
+                  </div>
+                </>
+              ))}
+
+            {page === 'Progress & Analytics' && (
+              <ProgressAnalyticsView
+                meta={meta}
+                domains={domains}
+                studyPlan={studyPlan}
+                saved={saved}
+                today={today}
+                recent14Days={recent14Days}
+                activitySet={activitySet}
+                missedQuestions={missedQuestions}
+                importError={importError}
+                onChangeExamDate={(date) =>
+                  setSaved((s) => ({ ...s, examDate: date, planDates: rescheduleRemaining(studyPlan, date, today, s.done, s.planDates) }))
+                }
+                onChangeHours={(hours) => setSaved((s) => ({ ...s, hours }))}
+                onClearMissed={clearMissedId}
+                onOpenNotes={(t) => {
+                  setTopic(t);
+                  switchPage('Notes');
+                }}
+                onOpenBank={() => switchPage('Question Bank')}
+                onExport={exportProgress}
+                onImport={importProgress}
+                onClear={clearProgress}
+              />
+            )}
+
+            {page === 'Resources' && (
+              <ResourcesPage
+                cert={cert}
+                onStart={() => {
+                  setTopic(meta.beginnerTopic);
+                  setPage('Notes');
+                }}
+              />
+            )}
+
+            <footer className="footer">
+              <strong>Meridian Data Academy</strong> ({meta.code}) is an independent preparation workspace, not affiliated with Microsoft. Confirm the latest skills outline and exam details on Microsoft Learn. Progress saves locally in this browser per certification.
+              <br />
+              Color architecture derived from Sanzō Wada’s <em>A Dictionary of Color Combinations, Vol. 2</em>,{' '}
+              <a href="https://www.haishokusokan.com/palettes/v2/174" target="_blank" rel="noreferrer">
+                Palette II-174 (Dusky Green, Cossack Green, White)
+              </a>{' '}
+              via Haishoku Sōkan.
+            </footer>
+          </div>
+        </main>
+      </div>
+      {toast && (
+        <div role="status" className="toast">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuestionBankView({
+  cert,
+  missedIds,
+  onAnswer,
+  onOpenNotes,
+}: {
+  cert: CertConfig;
+  missedIds: string[];
+  bookmarked: string[];
+  onAnswer: (q: Question, isCorrect: boolean) => void;
+  onOpenNotes: (topic: string) => void;
+}) {
+  const { meta, questions } = cert;
+  const [domainFilter, setDomainFilter] = useState<'ALL' | 'D1' | 'D2' | 'D3'>('ALL');
+  const [diffFilter, setDiffFilter] = useState<'ALL' | 'Core' | 'Applied'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'MISSED'>('ALL');
+  const [query, setQuery] = useState('');
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [limit, setLimit] = useState(25);
+
+  const filtered = useMemo(() => {
+    const qLower = query.trim().toLowerCase();
+    return questions.filter((item) => {
+      if (domainFilter !== 'ALL' && item.domain !== domainFilter) return false;
+      if (diffFilter !== 'ALL' && item.difficulty !== diffFilter) return false;
+      if (statusFilter === 'MISSED' && !missedIds.includes(item.id)) return false;
+      if (qLower) {
+        const hay = `${item.topic} ${item.question} ${item.explanation}`.toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+      return true;
+    });
+  }, [questions, domainFilter, diffFilter, statusFilter, query, missedIds]);
+
+  const visible = filtered.slice(0, limit);
+
+  return (
+    <>
+      <div className="headerrow">
+        <div>
+          <div className="eyebrow">Question Bank · {meta.code}</div>
+          <h1 className="title">Practice by topic & domain</h1>
+          <p className="subtitle">
+            {questions.length} original {meta.code} scenario questions. Filter by domain, difficulty, or missed items and verify your reasoning inline.
+          </p>
+        </div>
+        <div className="meta-line">
+          <span>
+            Showing {visible.length} of {filtered.length} matching
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>{missedIds.length} in review queue</span>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <input
+          className="search"
+          placeholder="Search questions or topics…"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setLimit(25);
+          }}
+        />
+        <div className="segmented" role="group" aria-label="Filter by domain">
+          {(['ALL', 'D1', 'D2', 'D3'] as const).map((d) => (
+            <button
+              key={d}
+              className={`seg-btn ${domainFilter === d ? 'active' : ''}`}
+              onClick={() => {
+                setDomainFilter(d);
+                setLimit(25);
+              }}
+            >
+              {d === 'ALL' ? 'All' : d}
+            </button>
+          ))}
+        </div>
+        <div className="segmented" role="group" aria-label="Filter by difficulty">
+          {(['ALL', 'Core', 'Applied'] as const).map((d) => (
+            <button key={d} className={`seg-btn ${diffFilter === d ? 'active' : ''}`} onClick={() => setDiffFilter(d)}>
+              {d === 'ALL' ? 'All levels' : d}
+            </button>
+          ))}
+        </div>
+        <div className="segmented" role="group" aria-label="Filter by review status">
+          <button className={`seg-btn ${statusFilter === 'ALL' ? 'active' : ''}`} onClick={() => setStatusFilter('ALL')}>
+            All ({questions.length})
+          </button>
+          <button className={`seg-btn ${statusFilter === 'MISSED' ? 'active' : ''}`} onClick={() => setStatusFilter('MISSED')}>
+            Missed ({missedIds.length})
+          </button>
+        </div>
+      </div>
+
+      {!visible.length ? (
+        <div className="card empty">
+          <h2 className="empty-title">
+            {statusFilter === 'MISSED' && missedIds.length === 0 ? 'Your review queue is clear' : 'No questions match your current filters'}
+          </h2>
+          <p className="subtitle" style={{ margin: '0 auto 14px' }}>
+            {statusFilter === 'MISSED' && missedIds.length === 0
+              ? 'Questions missed in quizzes or mock exams appear here automatically until answered correctly.'
+              : 'Reset filters to browse all scenario items.'}
+          </p>
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              setDomainFilter('ALL');
+              setDiffFilter('ALL');
+              setStatusFilter('ALL');
+              setQuery('');
+            }}
+          >
+            Reset filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid" style={{ gap: 14 }}>
+          {visible.map((item) => {
+            const picked = answers[item.id];
+            const isChecked = Boolean(checked[item.id]);
+            const isMissed = missedIds.includes(item.id);
+            const isCorrect = isChecked && picked === item.answer;
+            return (
+              <article className="card" key={item.id}>
+                <div className="quiz-top">
+                  <span>
+                    {item.domain} · {item.topic} · {item.difficulty}
+                    {isMissed ? ' · Needs review' : ''}
+                  </span>
+                  <button className="textlink" onClick={() => onOpenNotes(item.topic)}>
+                    Study notes →
+                  </button>
+                </div>
+                <div className="question" style={{ fontSize: 15, margin: '10px 0 12px' }}>
+                  {item.question}
+                </div>
+                {item.options.map((opt, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`option ${picked === idx ? 'selected' : ''} ${isChecked && idx === item.answer ? 'correct' : ''} ${
+                      isChecked && picked === idx && idx !== item.answer ? 'wrong' : ''
+                    }`}
+                    style={{ width: '100%', textAlign: 'left' }}
+                    onClick={() => !isChecked && setAnswers((a) => ({ ...a, [item.id]: idx }))}
+                  >
+                    <span style={{ fontWeight: 700, minWidth: 16 }}>{String.fromCharCode(65 + idx)}</span>
+                    <span>{opt}</span>
+                  </button>
+                ))}
+                {isChecked && (
+                  <div className={`feedback ${isCorrect ? 'is-correct' : ''}`}>
+                    <strong>{isCorrect ? 'Correct.' : 'Review this distinction.'}</strong>
+                    <br />
+                    {item.explanation}
+                    <div style={{ marginTop: 8 }}>
+                      <a href={item.docsUrl} target="_blank" rel="noreferrer" className="textlink">
+                        Microsoft Learn reference ↗
+                      </a>
+                    </div>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+                  <span className="stat-note tabular">{item.id}</span>
+                  {!isChecked ? (
+                    <button
+                      className="btn btn-primary"
+                      disabled={picked === undefined}
+                      onClick={() => {
+                        setChecked((c) => ({ ...c, [item.id]: true }));
+                        onAnswer(item, picked === item.answer);
+                      }}
+                    >
+                      Check answer
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        setChecked((c) => ({ ...c, [item.id]: false }));
+                        setAnswers((a) => {
+                          const next = { ...a };
+                          delete next[item.id];
+                          return next;
+                        });
+                      }}
+                    >
+                      Try again
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+          {filtered.length > visible.length && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
+              <button className="btn btn-secondary" onClick={() => setLimit((x) => x + 25)}>
+                Show 25 more ({filtered.length - visible.length} remaining)
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ProgressAnalyticsView({
+  meta,
+  domains,
+  studyPlan,
+  saved,
+  today,
+  recent14Days,
+  activitySet,
+  missedQuestions,
+  importError,
+  onChangeExamDate,
+  onChangeHours,
+  onClearMissed,
+  onOpenNotes,
+  onOpenBank,
+  onExport,
+  onImport,
+  onClear,
+}: {
+  meta: CertificationMeta;
+  domains: Domain[];
+  studyPlan: StudyDay[];
+  saved: SavedProgress;
+  today: string;
+  recent14Days: string[];
+  activitySet: Set<string>;
+  missedQuestions: Question[];
+  importError: string;
+  onChangeExamDate: (date: string) => void;
+  onChangeHours: (hours: number) => void;
+  onClearMissed: (id: string) => void;
+  onOpenNotes: (topic: string) => void;
+  onOpenBank: () => void;
+  onExport: () => void;
+  onImport: (file: File) => void;
+  onClear: () => void;
+}) {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [dateWarning, setDateWarning] = useState('');
+  const history = saved.scoreHistory ?? [];
+  const domainAccuracy = useMemo(() => computeDomainReadiness(domains, studyPlan, saved), [domains, studyPlan, saved]);
+
+  return (
+    <>
+      <div className="headerrow">
+        <div>
+          <div className="eyebrow">Progress & Analytics · {meta.code}</div>
+          <h1 className="title">Readiness analytics & settings</h1>
+          <p className="subtitle">Saved independently in this browser for {meta.code}. Export JSON anytime to back up or move devices.</p>
+        </div>
+        <button className="btn btn-secondary" onClick={onExport}>
+          ↓ Export JSON
+        </button>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="section-head">
+          <h2 className="section-title">Exam schedule settings</h2>
+        </div>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(200px,260px))' }}>
+          <label className="stat-label" style={{ display: 'grid', gap: 6 }}>
+            Target exam date
+            <input
+              type="date"
+              className="search"
+              value={saved.examDate}
+              min={today}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
+                if (val < today) {
+                  setDateWarning('Choose today or a future date to reschedule unfinished sessions.');
+                  return;
+                }
+                setDateWarning('');
+                onChangeExamDate(val);
+              }}
+            />
+          </label>
+          <label className="stat-label" style={{ display: 'grid', gap: 6 }}>
+            Daily study hours
+            <input
+              type="number"
+              min="0.5"
+              max="8"
+              step="0.5"
+              className="search"
+              value={saved.hours}
+              onChange={(e) => onChangeHours(Math.min(8, Math.max(0.5, Number(e.target.value) || 0.5)))}
+            />
+          </label>
+        </div>
+        {dateWarning && (
+          <div className="callout-surface error" role="alert" style={{ marginBottom: 0 }}>
+            {dateWarning}
+          </div>
+        )}
+        <p className="plan-meta" style={{ marginTop: 10 }}>
+          Changing your exam date automatically redistributes unfinished sessions before exam day.
+        </p>
+      </div>
+
+      <div className="grid dash-grid" style={{ marginBottom: 16 }}>
+        <section className="card">
+          <h2 className="section-title" style={{ marginBottom: 12 }}>
+            Domain progress & accuracy matrix
+          </h2>
+          <DomainReadinessChart items={domainAccuracy} />
+          <div style={{ marginTop: 18, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+            {domainAccuracy.map((d) => (
+              <div key={d.id} className="domain-row">
+                <div className="domain-line">
+                  <span className="domain-name">
+                    {d.id} · {d.title}
+                  </span>
+                  <span className="domain-pct">
+                    Plan {d.planPct}% · Skills {d.skillPct}% {d.accuracyPct !== null ? `· Accuracy ${d.accuracyPct}% (${d.correct}/${d.total})` : ''}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 18, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+            <div className="stat-label">14-day study consistency ({saved.streak} day streak)</div>
+            <div className="calendar-strip">
+              {recent14Days.map((d) => (
+                <div className="cal-day" key={d}>
+                  <div>{d.slice(8)}</div>
+                  <div className={`cal-dot ${activitySet.has(d) ? 'on' : ''}`} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <h2 className="section-title" style={{ marginBottom: 12 }}>
+            Assessment score trajectory
+          </h2>
+          <ScoreTrajectoryChart history={history} scores={saved.scores} />
+          <div style={{ marginTop: 16 }}>
+            <h3 className="stat-label" style={{ margin: '0 0 8px' }}>
+              Recent recorded attempts
+            </h3>
+            {history.length ? (
+              history
+                .slice(-6)
+                .reverse()
+                .map((entry, i) => (
+                  <div className="plan-item" key={`${entry.date}-${i}`}>
+                    <div className="plan-copy">
+                      <div className="plan-title">{entry.mode === 'mock' ? 'Mock Exam' : entry.mode === 'daily' ? 'Daily Quiz' : 'Question Bank'}</div>
+                      <div className="plan-meta tabular">
+                        {displayDate(entry.date)} · {entry.correct}/{entry.total} correct
+                      </div>
+                    </div>
+                    <strong className="tabular">{entry.percent}%</strong>
+                  </div>
+                ))
+            ) : saved.scores.length ? (
+              saved.scores
+                .slice(-6)
+                .reverse()
+                .map((x, i) => (
+                  <div className="plan-item" key={i}>
+                    <div className="plan-copy">Practice session {saved.scores.length - i}</div>
+                    <strong className="tabular">{x}%</strong>
+                  </div>
+                ))
+            ) : null}
+          </div>
+        </section>
+      </div>
+
+      <section className="card" style={{ marginBottom: 16 }}>
+        <div className="section-head">
+          <div>
+            <h2 className="section-title">Missed questions review queue ({missedQuestions.length})</h2>
+            <p className="plan-meta">Questions missed in Daily Quiz, Mock Exam, or Question Bank appear here until answered correctly.</p>
+          </div>
+          {missedQuestions.length > 0 && (
+            <button className="btn btn-secondary" onClick={onOpenBank}>
+              Practice missed in Bank →
+            </button>
+          )}
+        </div>
+        {missedQuestions.length ? (
+          missedQuestions.slice(0, 8).map((q) => (
+            <div className="plan-item" key={q.id}>
+              <div className="plan-copy">
+                <div className="plan-title">
+                  {q.domain} · {q.topic}
+                </div>
+                <div className="plan-meta">{q.question}</div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <button className="textlink" onClick={() => onOpenNotes(q.topic)}>
+                  Notes →
+                </button>
+                <button className="textlink" onClick={() => onClearMissed(q.id)}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="subtitle" style={{ fontSize: 13 }}>
+            No missed questions in your queue right now.
+          </p>
+        )}
+      </section>
+
+      <div className="card">
+        <div className="section-head">
+          <h2 className="section-title">Backup & reset ({meta.code})</h2>
+          <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
+            ↑ Import JSON
+            <input type="file" accept="application/json" style={{ display: 'none' }} onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0])} />
+          </label>
+        </div>
+        {importError && (
+          <div className="callout-surface error" role="alert">
+            <strong>Import failed:</strong> {importError}
+          </div>
+        )}
+        <p className="subtitle" style={{ fontSize: 13, marginBottom: 14 }}>
+          Export a JSON snapshot to move your {meta.code} progress between browsers, or clear local data for this track.
+        </p>
+        {!confirmClear ? (
+          <button className="btn btn-danger" onClick={() => setConfirmClear(true)}>
+            Reset {meta.code} progress
+          </button>
+        ) : (
+          <div className="callout-surface" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <span>Clear all saved {meta.code} sessions, syllabus checkmarks, and quiz scores on this device?</span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  setConfirmClear(false);
+                  onClear();
+                }}
+              >
+                Confirm reset
+              </button>
+              <button className="btn btn-secondary" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function DP700LabsView({
+  studyPlan,
+  modules,
+  done,
+  toggleDay,
+  onOpenNotes,
+  onOpenResources,
+}: {
+  studyPlan: StudyDay[];
+  modules: FabricModuleRef[];
+  done: string[];
+  toggleDay: (day: number) => void;
+  onOpenNotes: (topic: string) => void;
+  onOpenResources: () => void;
+}) {
+  const [domainFilter, setDomainFilter] = useState<'ALL' | 'D1' | 'D2' | 'D3'>('ALL');
+  const [query, setQuery] = useState('');
+  const labs = studyPlan
+    .filter((d) => domainFilter === 'ALL' || d.domain === domainFilter)
+    .filter((d) => {
+      if (!query.trim()) return true;
+      const q = query.toLowerCase();
+      return d.lab.toLowerCase().includes(q) || d.title.toLowerCase().includes(q) || d.topics.some((t) => t.toLowerCase().includes(q));
+    });
+  const completedCount = studyPlan.filter((d) => done.includes(String(d.day))).length;
+
+  return (
+    <>
+      <div className="headerrow">
+        <div>
+          <div className="eyebrow">Fabric Hands-On Labs · DP-700</div>
+          <h1 className="title">Labs & Projects</h1>
+          <p className="subtitle">
+            30 applied Microsoft Fabric exercises across OneLake, Lakehouse, Warehouse, Eventhouse, Eventstream, Spark, and CI/CD.
+          </p>
+        </div>
+        <button className="btn btn-secondary" onClick={onOpenResources}>
+          Official DP-700 modules ↗
+        </button>
+      </div>
+
+      {modules.length > 0 && (
+        <section className="card" style={{ marginBottom: 18 }}>
+          <div className="section-head">
+            <h2 className="section-title">13 Fabric module tracks</h2>
+            <span className="time">
+              {completedCount}/{studyPlan.length} applied labs done
+            </span>
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 10 }}>
+            {modules.map((m) => (
+              <div key={m.id} className="callout-surface" style={{ margin: 0 }}>
+                <div className="eyebrow">
+                  {m.id.toUpperCase()} · {m.domain === '0' ? 'Prerequisite' : `Domain ${m.domain}`}
+                </div>
+                <div className="plan-title" style={{ margin: '4px 0' }}>
+                  {m.title}
+                </div>
+                <div className="plan-meta">{m.summary}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div className="toolbar">
+        <input className="search" placeholder="Filter Fabric labs by exercise or topic…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="segmented" role="group" aria-label="Filter Fabric labs by domain">
+          {(['ALL', 'D1', 'D2', 'D3'] as const).map((d) => (
+            <button key={d} className={`seg-btn ${domainFilter === d ? 'active' : ''}`} onClick={() => setDomainFilter(d)}>
+              {d === 'ALL' ? 'All domains' : d}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {labs.length === 0 ? (
+        <div className="card empty">
+          <h2 className="empty-title">No Fabric labs match your filter</h2>
+          <p className="subtitle" style={{ margin: '0 auto 14px' }}>
+            Clear the search query or switch back to all domains to browse all 30 applied labs.
+          </p>
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              setQuery('');
+              setDomainFilter('ALL');
+            }}
+          >
+            Reset filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid" style={{ gap: 10 }}>
+          {labs.map((d) => {
+            const isDone = done.includes(String(d.day));
+            return (
+              <section className="card" key={d.day} style={{ padding: '14px 18px', display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+                <button aria-label={`Mark Day ${d.day} lab complete`} className={`plan-check ${isDone ? 'done' : ''}`} onClick={() => toggleDay(d.day)}>
+                  {isDone ? '✓' : ''}
+                </button>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="meta-line">
+                    <span>Day {String(d.day).padStart(2, '0')}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{d.domain}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{d.title}</span>
+                  </div>
+                  <div className="plan-title" style={{ marginTop: 4 }}>
+                    {d.lab}
+                  </div>
+                  <div className="plan-meta">Covers: {d.topics.join(' · ')}</div>
+                </div>
+                <button className="textlink" onClick={() => onOpenNotes(d.topics[0])}>
+                  Open notes →
+                </button>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ResourcesPage({ cert, onStart }: { cert: CertConfig; onStart: () => void }) {
+  const { meta, resourcePaths: paths, videos, learningSteps } = cert;
+  return (
+    <>
+      <div className="headerrow">
+        <div>
+          <div className="eyebrow">Curated Learning Library · {meta.code}</div>
+          <h1 className="title">Official Paths & References</h1>
+          <p className="subtitle">
+            Start with the foundations, then follow the official {meta.code} Microsoft Learn paths. Links verified {meta.syllabusCheckedDate}.
+          </p>
+        </div>
+        <a className="btn btn-secondary" href={meta.studyGuideUrl} target="_blank" rel="noreferrer">
+          Official exam skills ↗
+        </a>
+      </div>
+
+      <section className="card" style={{ marginBottom: 16 }}>
+        <div className="section-head">
+          <div>
+            <h2 className="section-title">Recommended learning sequence</h2>
+            <div className="plan-meta">Follow this order rather than jumping straight into advanced topics.</div>
+          </div>
+          <button className="btn btn-primary" onClick={onStart}>
+            Start foundation notes →
+          </button>
+        </div>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))' }}>
+          {learningSteps.map((x) => (
+            <div key={x[0]} className="callout-surface" style={{ margin: 0 }}>
+              <div className="eyebrow">Step {x[0]}</div>
+              <div className="plan-title" style={{ margin: '4px 0' }}>
+                {x[1]}
+              </div>
+              <div className="plan-meta">{x[2]}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="card callout-surface accent" style={{ marginBottom: 20, marginTop: 0 }}>
+        <div className="eyebrow">Official Microsoft Assessment</div>
+        <h2 className="section-title" style={{ fontSize: 18, margin: '6px 0' }}>
+          Microsoft {meta.code} Practice Assessment
+        </h2>
+        <p className="plan-meta" style={{ maxWidth: '68ch' }}>
+          {meta.practiceAssessmentNote}
+        </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+          <a className="btn btn-primary" href={meta.practiceAssessmentUrl} target="_blank" rel="noreferrer">
+            Open official practice assessment ↗
+          </a>
+          <a className="btn btn-secondary" href={meta.examSandboxUrl} target="_blank" rel="noreferrer">
+            Exam interface sandbox ↗
+          </a>
+        </div>
+      </section>
+
+      <h2 className="section-title" style={{ fontSize: 19, margin: '22px 0 12px' }}>
+        Microsoft Learn Paths
+      </h2>
+      {paths.map((p) => (
+        <section className="card" key={p.d} style={{ marginBottom: 12 }}>
+          <div className="section-head">
+            <div>
+              <div className="eyebrow">{p.d}</div>
+              <div className="section-title">{p.title}</div>
+              <div className="plan-meta">{p.time}</div>
+            </div>
+            <a className="textlink" href={p.url} target="_blank" rel="noreferrer">
+              Open path ↗
+            </a>
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))' }}>
+            {p.modules.map(([name, url], i) => (
+              <a key={url} href={url} target="_blank" rel="noreferrer" className="domain-toggle" style={{ padding: 12 }}>
+                <span className="domain-letter" style={{ width: 28, height: 28, fontSize: 11 }}>
+                  {i + 1}
+                </span>
+                <span className="domain-text">
+                  <strong>{name}</strong>
+                  <small>Microsoft Learn module</small>
+                </span>
+                <span style={{ color: 'var(--dusky-green-text)' }}>↗</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      ))}
+
+      <section className="card" style={{ marginTop: 20 }}>
+        <h2 className="section-title" style={{ fontSize: 19, marginBottom: 4 }}>
+          Curated video courses
+        </h2>
+        <p className="subtitle" style={{ fontSize: 13, marginBottom: 14 }}>
+          Official Microsoft series and community walkthroughs. Always verify syntax against Microsoft Learn.
+        </p>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))' }}>
+          {videos.map((v) => (
+            <a key={v.label} href={v.url} target="_blank" rel="noreferrer" className="callout-surface" style={{ margin: 0, display: 'block' }}>
+              <div className="meta-line" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                <span>{v.tag}</span>
+                <span style={{ color: 'var(--dusky-green-text)' }}>↗</span>
+              </div>
+              <div className="plan-title">{v.label}</div>
+              <div className="plan-meta">{v.by}</div>
+              <p className="plan-meta">{v.note}</p>
+            </a>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function NotesPage({ cert, topic, setTopic, search, setSearch, understood, toggle, bookmarked, setSaved, onQuiz, onOpenLab }: any) {
+  const { meta, domains, studyPlan, questions, lessonCatalog } = cert as CertConfig;
+  const isDP700 = meta.id === 'dp700';
+  const [copied, setCopied] = useState(false);
+  const hasRelationalLab = !isDP700 && /tables, data types|relational design|keys and constraints|primary key|foreign key|constraints/i.test(topic);
+  const extraTopics = isDP700
+    ? [meta.defaultTopic]
+    : ['Tables, data types and indexes', 'Database constraints', 'Stored procedures', 'RLS', 'Query Store', 'Vector search', 'Hybrid search', 'RAG'];
+  const all = Array.from(new Set([...studyPlan.flatMap((d) => d.topics), ...domains.flatMap((d) => d.groups.flatMap((g) => g.skills)), ...extraTopics]));
+  const filtered = all.filter((t) => t.toLowerCase().includes(search.toLowerCase()));
+  const baseLesson = lessonCatalog.find((l) => l.match.test(topic));
+  const relatedQuestion = findRelatedPractice(topic, domains, studyPlan, questions);
+  const focused = !isDP700 ? skillGuides[topic] : undefined;
+  const lesson: Lesson | undefined = focused
+    ? {
+        key: topic,
+        match: /^$/,
+        title: topic,
+        level: `Dedicated lesson · ${meta.code} measured skill`,
+        overview: focused.overview,
+        why: focused.why,
+        code: focused.code,
+        explain: focused.explain,
+        trap: focused.trap,
+        scenario: focused.scenario,
+        cheat: [`Requirement: ${focused.overview}`, `Design choice: ${focused.why}`, `Example: ${focused.explain}`, `Production check: ${focused.trap}`],
+        compare: [
+          ['When to use', focused.overview, focused.why],
+          ['Before production', focused.explain, focused.trap],
+        ],
+        doc: relatedQuestion ? [relatedQuestion.docsUrl] : baseLesson?.doc ?? [meta.studyGuideUrl],
+        selfCheck: { prompt: focused.scenario, answer: `Expected reasoning: ${focused.explain} Production caution: ${focused.trap}` },
+      }
+    : baseLesson;
+
+  const isKql = isDP700 && /kql|eventhouse|eventstream|stream|window|real-time/i.test(topic);
+  const isSpark = isDP700 && /spark|pyspark|lakehouse|delta|onelake|shortcut|optimize/i.test(topic);
+  const docs = Array.from(
+    new Set([
+      ...(lesson?.doc ??
+        (relatedQuestion
+          ? [relatedQuestion.docsUrl]
+          : isDP700
+            ? [meta.studyGuideUrl]
+            : topic.toLowerCase().includes('json')
+              ? ['https://learn.microsoft.com/sql/relational-databases/json/json-data-sql-server']
+              : topic.toLowerCase().includes('query') || topic.toLowerCase().includes('performance')
+                ? ['https://learn.microsoft.com/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store']
+                : ['https://learn.microsoft.com/sql/'])),
+      ...(relatedQuestion ? [relatedQuestion.docsUrl] : []),
+    ]),
+  );
+  const isVector = !isDP700 && /vector|embedding|semantic search|hybrid|rag/i.test(topic);
+  const isSec = /security|row-level|rls|mask|encrypt|identity|access control/i.test(topic);
+  const isQuery = !isDP700 && /query|window|cte|performance/i.test(topic);
+  const fallbackCode = isKql
+    ? `// KQL tumbling window aggregation in Fabric Eventhouse
+TelemetryEvents
+| where Timestamp > ago(1h)
+| summarize EventCount = count(), AvgLatency = avg(LatencyMs) by DeviceId, bin(Timestamp, 5m)
+| order by Timestamp desc`
+    : isSpark
+      ? `# PySpark Delta Lake optimization in Fabric Lakehouse
+spark.sql("OPTIMIZE dbo.orders VORDER")`
+      : isDP700
+        ? `-- Fabric Data Warehouse T-SQL query
+SELECT TOP (100) CustomerKey, COUNT(*) AS OrderCount, SUM(SalesAmount) AS TotalSales
+FROM dbo.FactSales
+GROUP BY CustomerKey
+ORDER BY TotalSales DESC;`
+        : isVector
+          ? `-- Exact nearest-neighbor ranking
 SELECT TOP (5) DocumentId,
        VECTOR_DISTANCE('cosine', Embedding, @queryVector) AS distance
 FROM dbo.DocumentChunks
-ORDER BY distance;`:isSec?`-- Row-Level Security: filter rows using trusted session context
+ORDER BY distance;`
+          : isSec
+            ? `-- Row-Level Security predicate
 CREATE FUNCTION Security.fn_tenantPredicate(@TenantId int)
 RETURNS TABLE WITH SCHEMABINDING AS
 RETURN SELECT 1 AS allowed
-WHERE @TenantId = CONVERT(int, SESSION_CONTEXT(N'tenant_id'));
--- Bind the predicate with CREATE SECURITY POLICY.
--- Set session context only from a trusted authenticated layer.`:isQuery?`WITH RankedSales AS (
+WHERE @TenantId = CONVERT(int, SESSION_CONTEXT(N'tenant_id'));`
+            : isQuery
+              ? `WITH RankedSales AS (
   SELECT CustomerId, OrderDate, Amount,
          SUM(Amount) OVER (
            PARTITION BY CustomerId
@@ -382,31 +2103,557 @@ WHERE @TenantId = CONVERT(int, SESSION_CONTEXT(N'tenant_id'));
          ) AS RunningTotal
   FROM dbo.Sales
 )
-SELECT * FROM RankedSales;`:`-- Example: make the data rule explicit in the schema
+SELECT * FROM RankedSales;`
+              : `-- Enforce data invariants in schema
 CREATE TABLE dbo.Booking (
   BookingId int PRIMARY KEY,
   StartsAt datetime2 NOT NULL,
   EndsAt datetime2 NOT NULL,
   CONSTRAINT CK_Booking_Time CHECK (EndsAt > StartsAt)
 );`;
- const code=lesson?.code??fallbackCode;
- const selfCheck=lesson?.selfCheck??{prompt:`In your own words, what requirement does “${topic}” help solve, and what would you verify before using it in production?`,answer:`Start from the workload and required guarantee, then verify exact syntax, permissions, and feature availability for the SQL product and version you will deploy.`};
- const copy=async()=>{try{await navigator.clipboard.writeText(code);}catch{}};
- return <><div className="headerrow"><div><div className="eyebrow">{focused?'Dedicated syllabus lesson · beginner to professional':'Study notes · beginner to professional'}</div><h1 className="title">{lesson?.title??'Make the idea stick.'}</h1><p className="subtitle">{lesson?.level??'Exam-focused · start with the scenario, then learn the feature.'}</p></div><button className="btn btn-secondary" onClick={()=>setSaved((s:any)=>({...s,bookmarked:s.bookmarked.includes(topic)?s.bookmarked.filter((x:string)=>x!==topic):[...s.bookmarked,topic]}))}>{bookmarked.includes(topic)?'★ Bookmarked':'☆ Bookmark'}</button></div><div className="toolbar"><input className="search" placeholder="Search notes and skills…" value={search} onChange={e=>setSearch(e.target.value)}/></div>{skillGuides[topic]&&<section className="card note-lab-link"><div><div className="eyebrow">Related hands-on practice</div><strong>{hasRelationalLab ? "Build a relational order database" : "Practice " + topic}</strong><p className="plan-meta">{hasRelationalLab ? "Practice tables, keys, relationships, constraints, indexes, and joins." : "Open the topic workspace for setup, guided implementation, exercises, knowledge check, and saved status."}</p></div><button className="btn btn-secondary" onClick={()=>onOpenLab(topic)}>Open lab →</button></section>}<div className="note-layout"><nav className="note-nav">{filtered.map(t=><button key={t} className={`note-link ${topic===t?'selected':''}`} onClick={()=>setTopic(t)}>{t}</button>)}</nav><article className="note-content"><div className="card note-card"><div className="eyebrow">Concept overview</div><h2>{topic}</h2><p>{lesson?.overview??`${topic} is a skill in the DP-800 outline. Begin by identifying the requirement, then connect the feature to its guarantee. The resources tab links the official Microsoft Learn module for this skill group.`}</p><h3>Why it matters and how to think about it</h3><p>{lesson?.why??'Ask what must be true, who relies on it, and which database platform and version will run the solution. Then choose a feature with the right behavior and validate syntax and limitations in the linked product documentation.'}</p><div className="codebox"><button className="codecopy" onClick={copy}>Copy</button><pre>{code}</pre></div><h3>Read the example</h3><p>{lesson?.explain??'Read the statement from the data source outward. Identify inputs, rows returned or changed, and the condition that determines the result. Try the statement with a tiny sample table and predict the output before running it.'}</p>{isVector&&<p><strong>Feature availability:</strong> vector types, functions, indexes and model integrations vary by SQL product and release. Verify current support and syntax in official docs.</p>}{isSec&&<p><strong>Security note:</strong> only trust identity or session context established by an authenticated, trusted layer.</p>}</div><div className="card note-card"><h2>{focused?'Apply it in a design':'When similar features compete'}</h2><div className="tablewrap"><table><thead><tr><th>Need</th><th>Consider</th><th>Why</th></tr></thead><tbody>{(lesson?.compare??(isVector?[["Exact phrase or token","Full-text search","Strong lexical matching"],["Meaning across wording","Vector search","Ranks embeddings by distance"],["Both signals","Hybrid search","Combines lexical and semantic rankings"]]:isSec?[["Hide selected values","Dynamic Data Masking","Presentation masking; does not filter rows"],["Filter rows per principal","Row-Level Security","Applies row predicates at the database"],["Protect values from server operators","Always Encrypted","Client-side encryption with key management"]]:[["Enforce a rule for every writer","Constraint","Declarative and transactionally enforced"],["Expose a reusable read shape","View","Composes a query interface"],["Run a parameterized operation","Stored procedure","Supports multi-statement workflows"]])).map((r:string[],i:number)=><tr key={i}>{r.map(c=><td key={c}>{c}</td>)}</tr>)}</tbody></table></div></div><SkillCheck question={relatedQuestion} onQuiz={onQuiz}/><div className="card note-card"><h2>Exam traps and scenario</h2><ul><li>{lesson?.trap??'Do not choose by feature name alone; map the requirement to the behavior the feature guarantees.'}</li><li>Check SQL platform and version. SQL Server, Azure SQL and Fabric do not have identical feature sets.</li><li>Separate correctness and security rules from performance optimizations.</li><li>Confirm preview or service-specific behavior in current official documentation.</li></ul><h3>Scenario check</h3><p>{lesson?.scenario??`A team needs to apply ${topic.toLowerCase()} in a real workload. State the requirement, identify the responsible layer, select the feature, and verify its limits against the target platform.`}</p><details className="self-check"><summary>Try it yourself · reveal the explanation</summary><p><strong>{selfCheck.prompt}</strong></p><p>{selfCheck.answer}</p></details></div><div className="card note-card"><h2>Quick recap</h2><ul>{(lesson?.cheat??['State the need before naming a feature.','Identify which layer owns the guarantee.','Consider workload shape and scale.','Check target SQL service and version.','Use official documentation for exact syntax.','Test assumptions with representative data.']).map((x:string)=><li key={x}>{x}</li>)}</ul><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',borderTop:'1px solid var(--line)',paddingTop:14,marginTop:10}}><div><div className="plan-title">Does this feel clear now?</div><div className="plan-meta">You can revisit any topic later.</div></div><button className={`btn ${understood.includes(topic)?'btn-primary':'btn-secondary'}`} onClick={toggle}>{understood.includes(topic)?'✓ Understood':'Mark as understood'}</button></div></div><div className="card note-card"><h2>Official docs</h2><ul>{docs.map((d:string)=><li key={d}><a href={d} target="_blank" rel="noreferrer" style={{color:'var(--teal)',textDecoration:'underline'}}>{d.replace('https://learn.microsoft.com/','Microsoft Learn · ')}</a></li>)}</ul></div></article></div></>;
+  const code = lesson?.code ?? fallbackCode;
+  const selfCheck =
+    lesson?.selfCheck ?? {
+      prompt: `In your own words, what requirement does “${topic}” help solve, and what would you verify before using it in production?`,
+      answer: `Start from the workload and required guarantee, then verify exact syntax, permissions, and feature availability for the ${isDP700 ? 'Microsoft Fabric item' : 'SQL product and version'} you will deploy.`,
+    };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {}
+  };
+
+  return (
+    <>
+      <div className="headerrow">
+        <div>
+          <div className="eyebrow">Study Notes · {meta.code}</div>
+          <h1 className="title">{lesson?.title ?? topic}</h1>
+          <p className="subtitle">{lesson?.level ?? `${meta.code} measured skill`}</p>
+        </div>
+        <button
+          className="btn btn-secondary"
+          onClick={() =>
+            setSaved((s: any) => ({
+              ...s,
+              bookmarked: s.bookmarked.includes(topic) ? s.bookmarked.filter((x: string) => x !== topic) : [...s.bookmarked, topic],
+            }))
+          }
+        >
+          {bookmarked.includes(topic) ? '★ Bookmarked' : '☆ Bookmark'}
+        </button>
+      </div>
+      <div className="toolbar">
+        <input className="search" placeholder="Search notes and skills…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <span className="time" style={{ marginLeft: 'auto' }}>
+          {filtered.length} of {all.length} topics
+        </span>
+      </div>
+      {focused && (
+        <section className="card" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <div>
+            <div className="eyebrow">Related hands-on lab</div>
+            <strong>{hasRelationalLab ? 'Build a relational order database' : `Practice ${topic}`}</strong>
+            <p className="plan-meta">
+              {hasRelationalLab
+                ? 'Practice tables, keys, relationships, constraints, indexes, and joins.'
+                : 'Open the topic workspace for setup, guided steps, exercises, and knowledge check.'}
+            </p>
+          </div>
+          <button className="btn btn-secondary" onClick={() => onOpenLab(topic)}>
+            Open lab →
+          </button>
+        </section>
+      )}
+      <div className="note-layout">
+        <nav className="note-nav" aria-label="Topics">
+          {filtered.length === 0 ? (
+            <div className="callout-surface" style={{ margin: 0 }}>
+              <p className="plan-meta" style={{ margin: '0 0 8px' }}>
+                No notes match “{search}”.
+              </p>
+              <button className="textlink" onClick={() => setSearch('')}>
+                Reset filter
+              </button>
+            </div>
+          ) : (
+            filtered.map((t) => (
+              <button key={t} className={`note-link ${topic === t ? 'selected' : ''}`} onClick={() => setTopic(t)}>
+                {t}
+              </button>
+            ))
+          )}
+        </nav>
+        <article className="note-content">
+          <div className="card note-card">
+            <div className="eyebrow">Concept overview</div>
+            <h2>{topic}</h2>
+            <p>
+              {lesson?.overview ??
+                `${topic} is a skill in the ${meta.code} outline. Identify the workload requirement first, then connect the feature to its behavioral guarantee.`}
+            </p>
+            <h3>Why it matters</h3>
+            <p>
+              {lesson?.why ??
+                `Determine what must be true, who owns the data contract, and which ${isDP700 ? 'Microsoft Fabric engine' : 'SQL product/version'} runs the workload.`}
+            </p>
+            <div className="codebox">
+              <button className="codecopy" onClick={copy}>
+                {copied ? 'Copied ✓' : 'Copy'}
+              </button>
+              <pre>{code}</pre>
+            </div>
+            <h3>Code walkthrough</h3>
+            <p>{lesson?.explain ?? 'Trace the data source, transformation or predicate boundary, and target write semantics.'}</p>
+          </div>
+
+          <div className="card note-card">
+            <h2>{focused ? 'Design tradeoffs' : 'When similar options compete'}</h2>
+            <div className="tablewrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Option / Need</th>
+                    <th>Approach</th>
+                    <th>Best Fit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(
+                    lesson?.compare ?? [
+                      ['Lakehouse', 'Spark + Files/Tables', 'Medallion engineering and unstructured data'],
+                      ['Data Warehouse', 'Full T-SQL DML/DDL', 'Enterprise dimensional models'],
+                      ['Eventhouse', 'KQL streaming index', 'High-velocity logs and telemetry'],
+                    ]
+                  ).map((r: string[], i: number) => (
+                    <tr key={i}>
+                      {r.map((c) => (
+                        <td key={c}>{c}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <SkillCheck question={relatedQuestion} onQuiz={onQuiz} />
+
+          <div className="card note-card">
+            <h2>Exam traps & scenario</h2>
+            <ul>
+              <li>{lesson?.trap ?? 'Map requirements to guaranteed system behavior rather than guessing by feature name.'}</li>
+              <li>
+                {isDP700
+                  ? 'Verify Fabric item boundaries: Lakehouse SQL analytics endpoints are read-only, while Data Warehouse supports full T-SQL writes.'
+                  : 'Check SQL platform and version boundaries across SQL Server 2025, Azure SQL, and Fabric SQL.'}
+              </li>
+              <li>Separate security and correctness guarantees from performance tuning.</li>
+            </ul>
+            <h3>Scenario check</h3>
+            <p>{lesson?.scenario ?? `Apply ${topic.toLowerCase()} in production by verifying platform limits, permissions, and cost tradeoffs.`}</p>
+            <details className="self-check">
+              <summary>Try it yourself · reveal explanation</summary>
+              <p>
+                <strong>{selfCheck.prompt}</strong>
+              </p>
+              <p>{selfCheck.answer}</p>
+            </details>
+          </div>
+
+          <div className="card note-card">
+            <h2>Quick recap</h2>
+            <ul>
+              {(
+                lesson?.cheat ?? [
+                  'Start from the workload requirement before picking a service.',
+                  'Verify security and governance boundaries.',
+                  'Confirm platform limits in official Microsoft Learn docs.',
+                ]
+              ).map((x: string) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: 14, marginTop: 10 }}>
+              <div>
+                <div className="plan-title">Does this feel clear?</div>
+                <div className="plan-meta">Mark understood to update your Syllabus progress.</div>
+              </div>
+              <button className={`btn ${understood.includes(topic) ? 'btn-primary' : 'btn-secondary'}`} onClick={toggle}>
+                {understood.includes(topic) ? '✓ Understood' : 'Mark as understood'}
+              </button>
+            </div>
+          </div>
+
+          <div className="card note-card">
+            <h2>Official Microsoft Learn references</h2>
+            <ul>
+              {docs.map((d: string) => (
+                <li key={d}>
+                  <a href={d} target="_blank" rel="noreferrer" className="textlink">
+                    {d.replace('https://learn.microsoft.com/', 'Microsoft Learn · ')} ↗
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </article>
+      </div>
+    </>
+  );
 }
 
-function SkillCheck({question,onQuiz}:{question:Q|null;onQuiz:()=>void}){const [choice,setChoice]=useState<number|null>(null),[checked,setChecked]=useState(false);useEffect(()=>{setChoice(null);setChecked(false);},[question?.id]);if(!question)return <section className="card note-card"><h2>Practice this skill</h2><p>No closely tagged question is in the bank yet. Start the daily check for a randomized question from today’s domain.</p><button className="btn btn-secondary" onClick={onQuiz}>Open daily check →</button></section>;return <section className="card note-card"><div className="eyebrow">Apply the idea · {question.topic}</div><h2 style={{marginTop:6}}>Worked scenario</h2><p className="question">{question.question}</p><fieldset className="skill-check-options"><legend className="sr-only">Choose the best answer</legend>{question.options.map((option,i)=><label key={i} className={`option ${choice===i?'selected':''} ${checked&&i===question.answer?'correct':''} ${checked&&choice===i&&i!==question.answer?'wrong':''}`}><input type="radio" name={`skill-${question.id}`} checked={choice===i} onChange={()=>!checked&&setChoice(i)}/><span>{String.fromCharCode(65+i)}</span>{option}</label>)}</fieldset>{checked&&<div className="feedback" aria-live="polite"><strong>{choice===question.answer?'Correct.':'Review the distinction.'}</strong><br/>{question.explanation}<div style={{marginTop:8}}><a href={question.docsUrl} target="_blank" rel="noreferrer" style={{color:'var(--teal)',textDecoration:'underline'}}>Read the Microsoft reference ↗</a></div></div>}<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginTop:14}}><span className="stat-note">Try before revealing the explanation.</span><button className="btn btn-primary" disabled={choice===null} onClick={()=>setChecked(true)}>{checked?'Answer reviewed':'Check answer'}</button></div></section>}
+function SkillCheck({ question, onQuiz }: { question: Question | null; onQuiz: () => void }) {
+  const [choice, setChoice] = useState<number | null>(null);
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    setChoice(null);
+    setChecked(false);
+  }, [question?.id]);
+  if (!question)
+    return (
+      <section className="card note-card">
+        <h2>Practice this skill</h2>
+        <p>Start the Daily Quiz for a randomized practice check from today’s domain.</p>
+        <button className="btn btn-secondary" onClick={onQuiz}>
+          Open Daily Quiz →
+        </button>
+      </section>
+    );
+  const isCorrect = checked && choice === question.answer;
+  return (
+    <section className="card note-card">
+      <div className="eyebrow">Worked scenario · {question.topic}</div>
+      <h2 style={{ marginTop: 6 }}>Check your understanding</h2>
+      <p className="question">{question.question}</p>
+      <fieldset className="skill-check-options">
+        <legend className="sr-only">Choose the best answer</legend>
+        {question.options.map((option, i) => (
+          <label
+            key={i}
+            className={`option ${choice === i ? 'selected' : ''} ${checked && i === question.answer ? 'correct' : ''} ${
+              checked && choice === i && i !== question.answer ? 'wrong' : ''
+            }`}
+          >
+            <input type="radio" name={`skill-${question.id}`} checked={choice === i} onChange={() => !checked && setChoice(i)} />
+            <span>{String.fromCharCode(65 + i)}</span>
+            <span>{option}</span>
+          </label>
+        ))}
+      </fieldset>
+      {checked && (
+        <div className={`feedback ${isCorrect ? 'is-correct' : ''}`} aria-live="polite">
+          <strong>{isCorrect ? 'Correct.' : 'Review the distinction.'}</strong>
+          <br />
+          {question.explanation}
+          <div style={{ marginTop: 8 }}>
+            <a href={question.docsUrl} target="_blank" rel="noreferrer" className="textlink">
+              Read Microsoft Learn reference ↗
+            </a>
+          </div>
+        </div>
+      )}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+        <span className="stat-note">Select an option to check your reasoning.</span>
+        <button className="btn btn-primary" disabled={choice === null} onClick={() => setChecked(true)}>
+          {checked ? 'Answer reviewed' : 'Check answer'}
+        </button>
+      </div>
+    </section>
+  );
+}
 
-function QuizPage({title,subtitle,qList,qIndex,setQIndex,choice,setChoice,showAnswer,finish,next,currentQ,score,total,reset}:any){return <><div className="headerrow"><div><div className="eyebrow">Practice · original scenarios</div><h1 className="title">{title}.</h1><p className="subtitle">{subtitle}</p></div><button className="btn btn-secondary" onClick={reset}>↻ &nbsp; Restart</button></div><div className="card" style={{maxWidth:760,margin:'auto'}}><div className="quiz-top"><span>Question {qIndex+1} of {total}</span><span>{currentQ.domain} · {currentQ.topic}</span></div><div className="mock-progress">{qList.map((_:any,i:number)=><i key={i} className={i<=qIndex?'done':''}/>)}</div><div className="question">{currentQ.question}</div>{currentQ.options.map((o:string,i:number)=><button key={i} className={`option ${choice===i?'selected':''} ${showAnswer&&i===currentQ.answer?'correct':''} ${showAnswer&&choice===i&&i!==currentQ.answer?'wrong':''}`} onClick={()=>!showAnswer&&setChoice(i)} style={{width:'100%',textAlign:'left',background:undefined}}><span style={{border:'1px solid #cddbd4',borderRadius:99,width:20,height:20,flex:'0 0 auto',display:'grid',placeItems:'center',fontSize:10}}>{String.fromCharCode(65+i)}</span>{o}</button>)}{showAnswer&&<div className="feedback"><strong>{choice===currentQ.answer?'That’s right.':'Review this one.'}</strong><br/>{currentQ.explanation}<div style={{marginTop:8}}><a href={currentQ.docsUrl} target="_blank" rel="noreferrer" style={{color:'var(--teal)',textDecoration:'underline'}}>Open official docs ↗</a></div></div>}<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginTop:19}}><span className="stat-note">{score} correct so far</span>{!showAnswer?<button className="btn btn-primary" disabled={choice===null} onClick={finish}>Check answer</button>:<button className="btn btn-primary" onClick={next}>{qIndex+1===total?'Finish session':'Next question →'}</button>}</div></div></>}
+function QuizPage({ title, subtitle, qList, qIndex, choice, setChoice, showAnswer, finish, next, currentQ, score, total, reset }: any) {
+  const isCorrect = showAnswer && choice === currentQ.answer;
+  return (
+    <>
+      <div className="headerrow">
+        <div>
+          <div className="eyebrow">Practice · Original Scenarios</div>
+          <h1 className="title">{title}</h1>
+          <p className="subtitle">{subtitle}</p>
+        </div>
+        <button className="btn btn-secondary" onClick={reset}>
+          ↻ Restart
+        </button>
+      </div>
+      <div className="card" style={{ maxWidth: 780, margin: 'auto' }}>
+        <div className="quiz-top">
+          <span>
+            Question {qIndex + 1} of {total}
+          </span>
+          <span>
+            {currentQ.domain} · {currentQ.topic}
+          </span>
+        </div>
+        <div className="mock-progress">
+          {qList.map((_: any, i: number) => (
+            <i key={i} className={i <= qIndex ? 'done' : ''} />
+          ))}
+        </div>
+        <div className="question">{currentQ.question}</div>
+        {currentQ.options.map((o: string, i: number) => (
+          <button
+            key={i}
+            className={`option ${choice === i ? 'selected' : ''} ${showAnswer && i === currentQ.answer ? 'correct' : ''} ${
+              showAnswer && choice === i && i !== currentQ.answer ? 'wrong' : ''
+            }`}
+            onClick={() => !showAnswer && setChoice(i)}
+            style={{ width: '100%', textAlign: 'left' }}
+          >
+            <span style={{ fontWeight: 700, minWidth: 16 }}>{String.fromCharCode(65 + i)}</span>
+            <span>{o}</span>
+          </button>
+        ))}
+        {showAnswer && (
+          <div className={`feedback ${isCorrect ? 'is-correct' : ''}`}>
+            <strong>{isCorrect ? 'That’s right.' : 'Review this distinction.'}</strong>
+            <br />
+            {currentQ.explanation}
+            <div style={{ marginTop: 8 }}>
+              <a href={currentQ.docsUrl} target="_blank" rel="noreferrer" className="textlink">
+                Open official docs ↗
+              </a>
+            </div>
+          </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 18 }}>
+          <span className="stat-note tabular">{score} correct so far</span>
+          {!showAnswer ? (
+            <button className="btn btn-primary" disabled={choice === null} onClick={finish}>
+              Check answer
+            </button>
+          ) : (
+            <button className="btn btn-primary" onClick={next}>
+              {qIndex + 1 === total ? 'Finish session' : 'Next question →'}
+            </button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
 
-function MockExamPage({questions,onFinish,onRestart,onReviewTopic}:{questions:Q[];onFinish:(result:{percent:number})=>void;onRestart:()=>void;onReviewTopic:(topic:string)=>void}){
- const [index,setIndex]=useState(0),[answers,setAnswers]=useState<Record<string,number>>({}),[flagged,setFlagged]=useState<string[]>([]),[seconds,setSeconds]=useState(120*60),[submitted,setSubmitted]=useState(false);
- const finalized=useRef(false);const current=questions[index];
- const result=()=>{const correct=questions.filter(q=>answers[q.id]===q.answer).length;const byDomain=Object.fromEntries(['D1','D2','D3'].map(d=>{const items=questions.filter(q=>q.domain===d);return [d,{correct:items.filter(q=>answers[q.id]===q.answer).length,total:items.length}]}));return {correct,percent:Math.round(correct/questions.length*100),byDomain,missed:questions.filter(q=>answers[q.id]!==q.answer)};};
- const submit=()=>{if(finalized.current)return;finalized.current=true;setSubmitted(true);onFinish(result());};
- useEffect(()=>{if(submitted||seconds<=0)return;const timer=window.setTimeout(()=>setSeconds(s=>s-1),1000);return()=>window.clearTimeout(timer);},[seconds,submitted]);
- useEffect(()=>{if(seconds===0&&!submitted)submit();},[seconds,submitted]);
- const time=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
- if(submitted){const score=result();return <><div className="headerrow"><div><div className="eyebrow">Simulation complete · practice accuracy, not an official scaled score</div><h1 className="title">Review your result.</h1><p className="subtitle">{score.correct} of {questions.length} correct · {score.percent}% practice accuracy</p></div><button className="btn btn-primary" onClick={onRestart}>Start a new simulation</button></div><div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',marginBottom:16}}>{domains.map(d=><section className="card" key={d.id}><div className="stat-label">{d.id} · {d.weight}</div><div className="stat-value">{score.byDomain[d.id as keyof typeof score.byDomain].correct}/{score.byDomain[d.id as keyof typeof score.byDomain].total}</div></section>)}</div><section className="card"><h2 className="section-title">Review missed or unanswered topics</h2>{score.missed.length?score.missed.map(q=><article className="feedback" key={q.id}><strong>{q.topic} · {answers[q.id]===undefined?'Not answered':'Incorrect'}</strong><p>{q.question}</p><p>Correct answer: {q.options[q.answer]}</p><p>{q.explanation}</p><div style={{display:'flex',gap:14,flexWrap:'wrap'}}><button className="textlink" onClick={()=>onReviewTopic(q.topic)}>Open related notes →</button><a href={q.docsUrl} target="_blank" rel="noreferrer" className="textlink">Official reference ↗</a></div></article>):<p className="subtitle">Excellent work. Review the domain breakdown, then try a fresh question set.</p>}</section></>;}
- return <><div className="headerrow"><div><div className="eyebrow">51 original single-choice items · weighted domain mix</div><h1 className="title">Practice simulation.</h1><p className="subtitle">Navigate freely, save answers, flag uncertain items, and submit when ready.</p></div><div className="pill" aria-live="polite">Time remaining · {time}</div></div><div className="mock-exam-layout"><main className="card"><div className="quiz-top"><span>Question {index+1} of {questions.length}</span><span>{current.domain} · {current.topic}</span></div><div className="question">{current.question}</div><fieldset className="exam-options"><legend className="sr-only">Choose one answer</legend>{current.options.map((option,i)=><label className={`option ${answers[current.id]===i?'selected':''}`} key={i}><input type="radio" name={`answer-${current.id}`} checked={answers[current.id]===i} onChange={()=>setAnswers(a=>({...a,[current.id]:i}))}/><span>{String.fromCharCode(65+i)}</span>{option}</label>)}</fieldset><div className="exam-controls"><button className="btn btn-secondary" disabled={index===0} onClick={()=>setIndex(i=>i-1)}>← Previous</button><button className="btn btn-secondary" onClick={()=>setFlagged(a=>a.includes(current.id)?a.filter(x=>x!==current.id):[...a,current.id])}>{flagged.includes(current.id)?'★ Flagged for review':'☆ Flag for review'}</button><button className="btn btn-primary" disabled={index===questions.length-1} onClick={()=>setIndex(i=>i+1)}>Next →</button></div></main><aside className="card exam-navigator"><h2 className="section-title">Question map</h2><div className="exam-number-grid">{questions.map((q,i)=><button key={q.id} aria-label={`Question ${i+1}${answers[q.id]!==undefined?', answered':''}${flagged.includes(q.id)?', flagged':''}`} aria-current={index===i?'step':undefined} className={`exam-number ${index===i?'current':''} ${answers[q.id]!==undefined?'answered':''} ${flagged.includes(q.id)?'flagged':''}`} onClick={()=>setIndex(i)}>{i+1}</button>)}</div><p className="plan-meta">{Object.keys(answers).length} answered · {flagged.length} flagged</p><button className="btn btn-primary" style={{width:'100%'}} onClick={()=>{if(confirm(`Submit with ${questions.length-Object.keys(answers).length} unanswered questions?`))submit();}}>Submit simulation</button></aside></div></>;
+function MockExamPage({
+  domains,
+  durationMinutes,
+  questions,
+  onFinish,
+  onRestart,
+  onReviewTopic,
+}: {
+  domains: Domain[];
+  durationMinutes: number;
+  questions: Question[];
+  onFinish: (result: {
+    correct: number;
+    total: number;
+    percent: number;
+    byDomain: Record<string, { correct: number; total: number }>;
+    missed: Question[];
+    answeredIds: string[];
+  }) => void;
+  onRestart: () => void;
+  onReviewTopic: (topic: string) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [flagged, setFlagged] = useState<string[]>([]);
+  const [seconds, setSeconds] = useState(durationMinutes * 60);
+  const [submitted, setSubmitted] = useState(false);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const finalized = useRef(false);
+  const current = questions[index];
+
+  const result = () => {
+    const correct = questions.filter((q) => answers[q.id] === q.answer).length;
+    const byDomain = Object.fromEntries(
+      ['D1', 'D2', 'D3'].map((d) => {
+        const items = questions.filter((q) => q.domain === d);
+        return [d, { correct: items.filter((q) => answers[q.id] === q.answer).length, total: items.length }];
+      }),
+    );
+    const missed = questions.filter((q) => answers[q.id] !== q.answer);
+    const answeredIds = questions.filter((q) => answers[q.id] === q.answer).map((q) => q.id);
+    return { correct, total: questions.length, percent: Math.round((correct / questions.length) * 100), byDomain, missed, answeredIds };
+  };
+
+  const submit = () => {
+    if (finalized.current) return;
+    finalized.current = true;
+    setSubmitted(true);
+    setConfirmSubmit(false);
+    onFinish(result());
+  };
+
+  useEffect(() => {
+    if (submitted || seconds <= 0) return;
+    const timer = window.setTimeout(() => setSeconds((s) => s - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [seconds, submitted]);
+
+  useEffect(() => {
+    if (seconds === 0 && !submitted) submit();
+  }, [seconds, submitted]);
+
+  const time = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  const unansweredCount = questions.length - Object.keys(answers).length;
+
+  if (submitted) {
+    const score = result();
+    return (
+      <>
+        <div className="headerrow">
+          <div>
+            <div className="eyebrow">Simulation complete · Practice accuracy</div>
+            <h1 className="title">Mock Exam Results</h1>
+            <p className="subtitle tabular">
+              {score.correct} of {questions.length} correct · {score.percent}% accuracy
+            </p>
+          </div>
+          <button className="btn btn-primary" onClick={onRestart}>
+            Start new simulation
+          </button>
+        </div>
+        <div className="grid stats" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))' }}>
+          {domains.map((d) => (
+            <section className="card" key={d.id}>
+              <div className="stat-label">
+                {d.id} · {d.weight}
+              </div>
+              <div className="stat-value">
+                {score.byDomain[d.id].correct}/{score.byDomain[d.id].total}
+              </div>
+              <div className="stat-note">{d.title}</div>
+            </section>
+          ))}
+        </div>
+        <section className="card">
+          <h2 className="section-title" style={{ marginBottom: 12 }}>
+            Review missed or unanswered items ({score.missed.length})
+          </h2>
+          {score.missed.length ? (
+            score.missed.map((q) => (
+              <article className="feedback" key={q.id}>
+                <strong>
+                  {q.topic} · {answers[q.id] === undefined ? 'Unanswered' : 'Incorrect'}
+                </strong>
+                <p>{q.question}</p>
+                <p>
+                  <strong>Correct answer:</strong> {q.options[q.answer]}
+                </p>
+                <p>{q.explanation}</p>
+                <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                  <button className="textlink" onClick={() => onReviewTopic(q.topic)}>
+                    Open related notes →
+                  </button>
+                  <a href={q.docsUrl} target="_blank" rel="noreferrer" className="textlink">
+                    Official reference ↗
+                  </a>
+                </div>
+              </article>
+            ))
+          ) : (
+            <p className="subtitle">100% score across all simulated domains. Try another randomized set anytime.</p>
+          )}
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="headerrow">
+        <div>
+          <div className="eyebrow">{questions.length} weighted questions</div>
+          <h1 className="title">Practice Simulation</h1>
+          <p className="subtitle">Navigate across items, flag questions for review, and submit when ready.</p>
+        </div>
+        <div className="stat-value tabular" style={{ fontSize: 22 }} aria-live="polite">
+          {time} remaining
+        </div>
+      </div>
+      <div className="mock-exam-layout">
+        <main className="card">
+          <div className="quiz-top">
+            <span>
+              Question {index + 1} of {questions.length}
+            </span>
+            <span>
+              {current.domain} · {current.topic}
+            </span>
+          </div>
+          <div className="question">{current.question}</div>
+          <fieldset className="exam-options">
+            <legend className="sr-only">Choose one answer</legend>
+            {current.options.map((option, i) => (
+              <label className={`option ${answers[current.id] === i ? 'selected' : ''}`} key={i}>
+                <input type="radio" name={`answer-${current.id}`} checked={answers[current.id] === i} onChange={() => setAnswers((a) => ({ ...a, [current.id]: i }))} />
+                <span style={{ fontWeight: 700 }}>{String.fromCharCode(65 + i)}</span>
+                <span>{option}</span>
+              </label>
+            ))}
+          </fieldset>
+          <div className="exam-controls">
+            <button className="btn btn-secondary" disabled={index === 0} onClick={() => setIndex((i) => i - 1)}>
+              ← Previous
+            </button>
+            <button className="btn btn-secondary" onClick={() => setFlagged((a) => (a.includes(current.id) ? a.filter((x) => x !== current.id) : [...a, current.id]))}>
+              {flagged.includes(current.id) ? '★ Flagged' : '☆ Flag for review'}
+            </button>
+            <button className="btn btn-primary" disabled={index === questions.length - 1} onClick={() => setIndex((i) => i + 1)}>
+              Next →
+            </button>
+          </div>
+        </main>
+        <aside className="card exam-navigator">
+          <h2 className="section-title">Question map</h2>
+          <div className="exam-number-grid">
+            {questions.map((q, i) => (
+              <button
+                key={q.id}
+                aria-label={`Question ${i + 1}${answers[q.id] !== undefined ? ', answered' : ''}${flagged.includes(q.id) ? ', flagged' : ''}`}
+                aria-current={index === i ? 'step' : undefined}
+                className={`exam-number ${index === i ? 'current' : ''} ${answers[q.id] !== undefined ? 'answered' : ''} ${flagged.includes(q.id) ? 'flagged' : ''}`}
+                onClick={() => setIndex(i)}
+              >
+                {i + 1}
+              </button>
+            ))}
+          </div>
+          <p className="plan-meta tabular">
+            {Object.keys(answers).length} answered · {flagged.length} flagged
+          </p>
+          {!confirmSubmit ? (
+            <button
+              className="btn btn-primary"
+              style={{ width: '100%' }}
+              onClick={() => {
+                if (unansweredCount === 0) submit();
+                else setConfirmSubmit(true);
+              }}
+            >
+              Submit simulation
+            </button>
+          ) : (
+            <div className="callout-surface" style={{ margin: '8px 0 0' }}>
+              <p className="plan-meta" style={{ margin: '0 0 10px' }}>
+                {unansweredCount} question{unansweredCount === 1 ? ' is' : 's are'} still unanswered. Submit anyway?
+              </p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-primary" style={{ flex: 1 }} onClick={submit}>
+                  Confirm
+                </button>
+                <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setConfirmSubmit(false)}>
+                  Continue
+                </button>
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+    </>
+  );
 }
